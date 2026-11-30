@@ -31,6 +31,7 @@ summaries only, never prompt text.
 Newest first, tagged with its kind (decide, correct, domain, tested, scope) and category (bug, ui,
 feature, direction).
 
+- 2026-11-30 [scope][feature]: keep decals editable after a 3MF export and re-import with our own 3MF add-on, encoded in the 3MF without a hack.
 - 2026-11-23 [domain][direction]: 580 and Dual Tone resolve the same: 600 dpi printhead, bleed to about the PA 12 grain; smallest text about 2 mm; orientation doesn't change color.
 - 2026-11-23 [decide][direction]: Dual Tone is a real target (5600 now, 1200 in about a year).
 - 2026-11-23 [decide][direction]: sharp text always comes first; image size won't be a problem.
