@@ -104,7 +104,8 @@ Updated 2026-11-26 at the end of the sprint session (hand-over to a fresh thread
   2D labels; `decals_on` exists), #14 Dual Tone (0.8), #15 Replace overwrites the active UV map
   (goes away with Flatten), #16 linked duplicates share decals, #17 speed (Edit Mode on dense
   meshes is the slow case: 1.4 s per step at 1.3M faces; a cache of the decal's corners would
-  fix it), #18 Blender 4.5 untested.
+  fix it), #18 Blender 4.5 untested, #20 editable decals after a 3MF round trip (proposal in
+  `docs/proposals/3mf-roundtrip.md`, 2026-11-30; not built, waiting on the owner).
 - **Suggested next steps:** the owner's test of 0.5.2 on real parts (none yet); #17 Edit Mode
   cache; then 0.6 Flatten (#11), shared by copy with the 3MF fork's export option (agree with the
   3MF session; see the fork's AUDIT item 7 in ai-context).
