@@ -3,6 +3,24 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
+## 0.7.0 (2026-12-01)
+
+- **Flatten for other programs** (#11). blender-3mf-io 2.7.7-fork.20 bakes each part's decals into
+  one ordinary texture when it exports (*Layered Textures: Flatten*, its default), so SmartStream,
+  Netfabb and Rhino, which show one layer of a layered 3MF, show the decals; the scene keeps its
+  layers. The baking code is shared: `decal_press/flatten.py` is the same file in both add-ons.
+- **Flatten Decals** button in the panel: does the same in the scene (one image, one UV map, one
+  material per part), for other formats or to look at the result. Undo brings the decals back.
+  Works on any base (color, texture, several materials) and any number of decals, overlapping
+  included; text keeps its print resolution.
+- Notes: the panel says when 3MF export will flatten an object's decals; the 3MF export dialog
+  says what happens to them (flattened, or kept as layers that Netfabb and SmartStream show as one
+  layer).
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) and a README section: what each program we tested
+  shows, and when to keep layers.
+- A file exported with Flatten and imported again no longer reports its decals as "not found":
+  the panel says they were flattened on export.
+
 ## 0.6.0 (2026-11-30)
 
 - **Decals stay editable through a 3MF round trip** (#20). Each object keeps its decals' settings

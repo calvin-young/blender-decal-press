@@ -13,19 +13,21 @@ printing (e.g. HP MJF 580): legible labels and logos with no embossing or engrav
 - **Image decals** from a file or a loaded image, with one color made transparent (tolerance and
   softness), e.g. to drop a white background.
 - **Layered over the material** by default: the faces keep their own color or texture and the decal
-  sits on top, which exports as a layered 3MF. *Replace Material* is there for tools that can't
-  read those.
+  sits on top, so it stays editable.
+- **Flattened for other programs:** [blender-3mf-io](https://github.com/calvin-young/blender-3mf-io)
+  (2.7.7-fork.20 or later) bakes each part's decals into one ordinary texture when it exports
+  (*Layered Textures: Flatten*, its default), which every program we tried shows; the scene keeps
+  its layers. **Flatten Decals** in the panel does the same in the scene, for other formats.
 - **Fits awkward faces:** the decal goes in the largest clear area inside the selection (round,
   triangular, L-shaped, curved), lined up with the faces' straight sides. **Offset**, **Rotation**
   and **Scale** adjust it afterwards.
 - **Visible in every shading mode,** including Solid, so no part gets printed with a decal nobody
   saw. The panel lists every decal on the object.
 - Everything is packed into the .blend and survives saving and undo.
-- **Still editable after a 3MF round trip** with
-  [blender-3mf-io](https://github.com/calvin-young/blender-3mf-io): the settings travel in each
-  part's 3MF metadata, so an exported part imported again has its decals back, ready to edit.
-  Files saved by programs that drop the metadata still import with the decal as a printable
-  texture layer, just not editable.
+- **Still editable after a 3MF round trip** with blender-3mf-io, when exported with *Layered
+  Textures: Keep Layers*: the settings travel in each part's 3MF metadata, so an exported part
+  imported again has its decals back, ready to edit. Files saved by programs that drop the metadata
+  still import with the decal as a printable texture layer, just not editable.
 
 ![Decals on a cylinder cap, an L-shaped plate, a triangle, Suzanne, a sphere and a turned, scaled one](docs/images/shapes.png)
 
@@ -47,8 +49,32 @@ Blender: *Edit → Preferences → Get Extensions → ⌄ → Install from Disk*
    Height* in mm), then **Offset** (mm) and **Rotation**. **Refit** after editing the geometry;
    **×** removes the decal.
 
+Export with *File → Export → 3D Manufacturing Format (.3mf)* from blender-3mf-io. Leave
+*Layered Textures* on *Flatten* unless the file goes back into Blender for editing, or to a
+program that blends layers (see below).
+
 Preferences can move the panel to a tab in the 3D Viewport's sidebar instead. *Overlays → Decals*
 hides them in Solid shading.
+
+## Opening in other programs
+
+Many programs show only one layer of a layered 3MF, so a layered decal can look gray or missing.
+Flattened, it's an ordinary texture. Results from our tests (details and dates in
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)):
+
+| Program | Layered decals (*Keep Layers*) | Flattened (*Flatten*, the default) |
+|---|---|---|
+| HP SmartStream 3D Build Manager 2.0 | decal faces gray (one layer) | plain textures shown; flattened file not yet opened |
+| Autodesk Netfabb 2021.1 | one layer, no blend | plain textures shown; flattened file not yet opened |
+| Materialise MiniMagics 23.5 | shown correctly | plain textures shown |
+| Microsoft 3D Builder | blended (synthetic file) | plain textures shown |
+| Rhino 8 | one layer | plain textures shown |
+| OrcaSlicer, PrusaSlicer | untested | untested |
+
+Use *Keep Layers* only to edit the decals again after importing the file into Blender, or for
+files whose label layers are swapped later in Magics. Nothing exported by Decal Press has been
+printed yet; layered files print on the Jet Fusion 580 when sent through the printer's API (a
+user's report).
 
 ## How it works
 
@@ -56,9 +82,15 @@ Each decal is its own image (`Decal_<text>`, the name the 3MF texture gets), pac
 with its settings. By default the selected faces get a copy of their material in which a Mix node
 (factor = the decal's alpha) blends the decal over the Base Color, read through its own UV map
 (`UVMap Layer 1`, ...). [blender-3mf-io](https://github.com/calvin-young/blender-3mf-io)
-(layered-textures branch) exports that as a layered 3MF (`multiproperties`). *Advanced → Replace
-Material* instead gives the faces an opaque material with the decal drawn on a background color,
-which defaults to the faces' previous color.
+exports that as a layered 3MF (`multiproperties`) with *Keep Layers*, or flattens it. *Advanced →
+Replace Material* instead gives the faces an opaque material with the decal drawn on a background
+color, which defaults to the faces' previous color.
+
+Flattening (`decal_press/flatten.py`, an identical copy of which is in blender-3mf-io) gives every
+face an island in one new image: decal faces at their decal's own resolution, so the pixels are
+copied one to one, textured faces at their texture's, and plain-colored faces a small swatch. Each
+texel is sampled and blended as Blender's nodes do, so the result renders like the layers. No
+render engine is involved, so it's quick and works headless.
 
 Each object also keeps its decals' settings as one 3MF metadata entry (`dp:decals`, namespace
 `urn:decal-press`), which blender-3mf-io writes on the part's `<object>`. After an import, Decal
@@ -71,7 +103,7 @@ how the fit works and why. Text is drawn with Blender's own `blf` module. 1 Blen
 
 ## Status
 
-0.6.0, in development. Tested on Blender 5.2.3 only; declared for 4.5 and newer (`blf.bind_imbuf`
+0.7.0, in development. Tested on Blender 5.2.3 only; declared for 4.5 and newer (`blf.bind_imbuf`
 first appears in the 4.5 release notes), but 4.5 is untested
 ([issue](https://github.com/calvin-young/blender-decal-press/issues)). Not yet printed from a file
 exported by this add-on. Version history: [CHANGELOG.md](CHANGELOG.md).

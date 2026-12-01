@@ -7,6 +7,8 @@ Newest first within each section.
 
 | ID | Requirement (date) | Status |
 | --- | --- | --- |
+| R-012 | "Flatten should be done primarily in the exporter, but can also be an option in Decal Press"; can decals be applied without Edit Mode? (2026-12-01) | 0.7.0 with blender-3mf-io fork.20: D-016; Object Mode placement: #21 |
+| R-011 | Notes in the docs and UI that decals need flattening to show and print properly in programs like Netfabb, with recommendations from the compatibility results (2026-11-30) | 0.7.0: docs/COMPATIBILITY.md, README, panel and export-dialog notes |
 | R-010 | Answers on the vision (2026-11-23): the order of Flatten and Placement is ours to choose; sharp text always comes first; Dual Tone is a real target (5600 now, 1200 in about a year); the 580 and Dual Tone resolve the same, from a 600 dpi printhead with bleed to about the PA 12 grain; smallest text about 2 mm; build orientation doesn't change color | 0.5.0: D-009 |
 | R-009 | "Not in a usable state": decals project through the part and show inverted on the back, mostly with text; test many parts at different scales, scale applied and not (2026-11-23) | 0.5.0: D-010, fixed |
 | R-008 | A Flatten button that bakes the layers into one texture per part, also as a 3MF export option; both placement modes (on the surface, or exact faces) with a switch (2026-11-12) | Planned: VISION.md 0.6 and 0.7 |
@@ -19,6 +21,52 @@ Newest first within each section.
 | R-001 | Select faces in Edit Mode, type text, get an image sized to the face height (width when too long) that redraws as the text changes and survives saves and 3MF export (2026-11-09) | 0.1.0 |
 
 ## Decisions
+
+### D-016: Flatten in the 3MF exporter by default, and as a button (0.7.0)
+Most programs show one layer of a layered 3MF: SmartStream (decal faces gray), Netfabb and Rhino;
+only MiniMagics and 3D Builder blend them ([COMPATIBILITY.md](COMPATIBILITY.md)). So flattening is
+done where the file is written: blender-3mf-io 2.7.7-fork.20 has *Layered Textures: Flatten / Keep
+Layers*, **Flatten by default**, the owner's direction (2026-12-01) after his "probably right".
+Why Flatten as the default: every reader we tried that shows textures shows a plain texture, while
+a layered file looks wrong in HP's own build manager and in Netfabb. What it costs: decals are no
+longer editable after re-importing the file (D-015 needs Keep Layers), the file has one larger
+image per part, and a Magics workflow that swaps label layers later needs Keep Layers. Both are
+said in the dialog and the docs. The **Flatten Decals** button stays for other formats and for
+looking at the result.
+- **One file, two copies:** `decal_press/flatten.py` is copied unchanged into the fork
+  (`io_mesh_3mf/export_3mf/flatten.py`); it imports only bpy and numpy, and is GPL-2.0-or-later
+  so it fits both the fork (GPL-2+) and Decal Press (GPL-3+). Change both together.
+- **On a copy:** the exporter swaps each layered object's mesh for a flattened copy while it
+  writes, then restores the mesh, its name and object-linked slots, and removes the copies.
+- **The image:** one atlas per part. Faces with textures get an island in the UV layout of their
+  sharpest texture (pixels per mm), at that texture's resolution, so decal pixels are copied one
+  to one; overlapping decals are sampled from the sharper one's layout. A texture alone (a part's
+  own texture, no decal) is copied texel for texel, neighbours included. Plain-colored faces share
+  a 4 px swatch. Islands are padded 4 px. Above 16384 px a side or 64 MP, everything is scaled
+  down with a warning.
+- **Matching Blender:** each texel is evaluated like the nodes: 8-bit sRGB images are interpolated
+  as stored and converted to linear afterwards, with straight alpha (found by comparing renders:
+  converting first, or premultiplying, left visible bands at texture edges). Cycles renders (no
+  mipmaps) of layered and flattened parts match to under 1/255 on average; the remaining
+  difference is a one-texel fringe at soft edges of low-resolution image decals.
+- **Reads:** Mix (Mix and Multiply) chains, Image Textures through a UV Map node, a Texture
+  Coordinate node's UV, or the render UV map, colors, and materials without nodes. Anything else
+  (procedural textures, color attributes) refuses with a message and changes nothing; the exporter
+  then keeps that part's layers and warns.
+- **The flattened material has no UV Map node:** it reads the render UV map (the flattened one), so
+  a 3MF importer that reuses the material for a re-imported copy, whose only UV map is `UVMap`,
+  still shows it. Found in testing: with a UV Map node the re-imported copy rendered one color.
+- **UV maps:** maps only decal layers read are removed; the part's own maps stay.
+- **Metadata:** a flattened part has no decals, so it writes no `dp:decals` entry (button) or an
+  entry that matches nothing (exporter, which knows nothing of Decal Press). On import, an entry
+  that matches nothing on a part with no layers is dropped quietly and the panel says the decals
+  were flattened when the file was exported.
+- **Notes in the UI:** the panel says "3MF export flattens decals for other programs" when an
+  object has decal layers; blender-3mf-io's export dialog shows a note (a `FILE_BROWSER` panel
+  registered by Decal Press, polling the 3MF operator, so the fork knows nothing of Decal Press)
+  saying what will happen to them. An export-time report after the export was not possible
+  without changing the fork (Blender has no export handler).
+- *Replace Material* stays for now; VISION planned to remove it once Flatten exists (open question).
 
 ### D-015: Decal settings travel in each part's 3MF object metadata (0.6.0)
 The owner asked for decals that stay editable after a 3MF export and import with our 3MF add-on,

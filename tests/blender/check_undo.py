@@ -63,8 +63,28 @@ def step5():
     ok = state["undo"] == state["first"] and state["redo"] == state["second"]
     print("ok   undo and redo restore the pixels" if ok else "FAIL undo or redo left stale pixels")
     state["status"] = 0 if ok else 1
+def step6():
+    o = bpy.data.objects["Cube"]
+    state["slots"] = [s.material.name for s in o.material_slots if s.material]
+    with win_override():
+        print("flatten", bpy.ops.decal_press.flatten())
+        bpy.ops.ed.undo_push(message="flatten")  # a click pushes it; a script call doesn't
+    state["flat_slots"] = len(o.material_slots)
+def step7():
+    with win_override():
+        bpy.ops.ed.undo()
+def step8():
+    o = bpy.data.objects["Cube"]
+    decals = dp.object_decals(o)
+    ok = (state["flat_slots"] == 1 and len(decals) == 1 and digest(decals[0]) == state["second"]
+          and [s.material.name for s in o.material_slots if s.material] == state["slots"])
+    print("ok   undo after Flatten Decals brings the decal back" if ok
+          else f"FAIL undo after Flatten: {state['flat_slots']} slots, {len(decals)} decals, "
+                 f"{digest(decals[0]) if decals else None} vs {state['second']}, "
+                 f"{[s.material.name for s in o.material_slots if s.material]} vs {state['slots']}")
+    state["status"] = state["status"] or (0 if ok else 1)
     bpy.ops.wm.quit_blender()
-steps = [step1, step2, step3, step4, step5]
+steps = [step1, step2, step3, step4, step5, step6, step7, step8]
 def tick():
     try:
         steps.pop(0)()

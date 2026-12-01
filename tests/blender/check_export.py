@@ -29,6 +29,12 @@ import io_mesh_3mf  # noqa: E402
 io_mesh_3mf.register()
 from io_mesh_3mf import api  # noqa: E402
 
+import inspect  # noqa: E402
+
+# blender-3mf-io 2.7.7-fork.20 flattens layers by default; these checks are about the layers.
+KEEP = ({"layered_textures": "KEEP"}
+        if "layered_textures" in inspect.signature(api.export_3mf).parameters else {})
+
 OUT = os.environ.get("OUT") or tempfile.mkdtemp(prefix="decal_press_export_")  # OUT keeps the files
 os.makedirs(OUT, exist_ok=True)
 front = lambda f: f.normal.y < -0.9  # noqa: E731
@@ -37,7 +43,7 @@ results = []
 
 def export(name):
     path = os.path.join(OUT, name + ".3mf")
-    api.export_3mf(path, objects=[o for o in bpy.data.objects if o.type == "MESH"])
+    api.export_3mf(path, objects=[o for o in bpy.data.objects if o.type == "MESH"], **KEEP)
     z = zipfile.ZipFile(path)
     model = z.read("3D/3dmodel.model").decode()
     textures = [n for n in z.namelist() if n.lower().endswith(".png") and "Textures" in n]

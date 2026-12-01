@@ -10,7 +10,8 @@ whose userpref.blend has the splash turned off (tests/blender/window.sh does thi
 Sets up synthetic parts (the default 2 mm cube, a 100 mm block with its scale
 not applied, a cylinder and Suzanne without materials), adds text decals with
 the real operator, and saves window screenshots: front and back in Material
-Preview, front in Solid shading, and the Material tab's panel.
+Preview, front in Solid shading, and the Material tab's panel; with MF set to a
+folder containing io_mesh_3mf, also its export dialog with Decal Press's note.
 """
 import os
 import sys
@@ -83,9 +84,9 @@ def setup():
     scene.render.engine = "BLENDER_EEVEE"
 
 
-def shot(name):
+def shot(name, window=0):
     path = os.path.join(OUT, name + ".png")
-    win = bpy.context.window_manager.windows[0]
+    win = bpy.context.window_manager.windows[window]
     with bpy.context.temp_override(window=win):
         bpy.ops.screen.screenshot(filepath=path)
     print("shot", path)
@@ -113,6 +114,32 @@ STEPS = [
     lambda: edit_mode("Cube.001"),
     lambda: shot("material_tab_edit"),
 ]
+
+
+def export_dialog():
+    """Open blender-3mf-io's export dialog (MF=<folder with io_mesh_3mf>) to show the decal note."""
+    sys.path.insert(0, os.environ["MF"])
+    import io_mesh_3mf
+    io_mesh_3mf.register()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    win, a, r = area("VIEW_3D")
+    with bpy.context.temp_override(window=win, area=a, region=r):
+        bpy.ops.export_mesh.threemf("INVOKE_DEFAULT")
+
+
+def scroll_options():
+    """Scroll the export options to the bottom, where add-on notes are drawn."""
+    win = bpy.context.window_manager.windows[-1]
+    a = next(a for a in win.screen.areas if a.type == "FILE_BROWSER")
+    r = next(r for r in a.regions if r.type == "TOOL_PROPS")
+    with bpy.context.temp_override(window=win, area=a, region=r):
+        for _ in range(40):
+            bpy.ops.view2d.scroll_down()
+
+
+if os.environ.get("MF"):
+    STEPS += [export_dialog, lambda: None, lambda: shot("export_dialog", -1), scroll_options,
+              lambda: shot("export_dialog_note", -1)]
 
 
 def tick():

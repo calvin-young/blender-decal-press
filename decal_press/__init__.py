@@ -8,7 +8,8 @@ that material gets a Mix node (factor = the decal's alpha) in front of the
 Principled BSDF Base Color, reading the decal through its own UV map. That is
 the pattern blender-3mf-io exports as a layered 3MF (multiproperties). The
 "Replace Material" mode gives the faces an opaque material of their own
-instead, for tools that can't read layered 3MFs.
+instead. Flatten Decals (flatten.py) bakes every layer of a part into one
+texture, for programs that show only one layer of a layered 3MF.
 
 Each decal is its own image, packed into the .blend. Its settings live on that
 image and the image is redrawn whenever a setting changes.
@@ -34,6 +35,8 @@ from bpy.props import (BoolProperty, EnumProperty, FloatProperty,
                        FloatVectorProperty, IntProperty, PointerProperty,
                        StringProperty)
 from mathutils import Vector
+
+from . import flatten
 
 MAX_PIXELS = 8192  # longest image side
 MAX_TOTAL_PIXELS = 16_000_000  # whole text image, about 256 MB while drawing
@@ -67,6 +70,7 @@ _drawn = {}  # decal image session_uid -> settings its pixels were drawn with
 font_warnings = {}  # decal image pointer -> message, shown in the panel
 _hashes = {}  # decal image session_uid -> pixel hash of what it shows
 unmatched = {}  # object session_uid -> names of decals in its 3MF metadata not found
+flattened_on_export = {}  # object session_uid -> decals baked into one texture by the 3MF exporter
 
 
 def _prefs():
@@ -1475,6 +1479,12 @@ def adopt_decals(obj):
         _adopt(obj, img, entry)
         candidates.remove(img)
         adopted.append(img)
+    if missing and not adopted and not have and not flatten.has_layers(obj):
+        # Exported with Layered Textures: Flatten: the decals are part of one plain
+        # texture now, so the entry describes nothing that can be edited.
+        del obj[META_NAME]
+        flattened_on_export[obj.session_uid] = len(missing)
+        missing = []
     if missing:
         unmatched[obj.session_uid] = missing
     else:
@@ -1712,6 +1722,61 @@ class DECALPRESS_OT_remove(_DecalOperator, bpy.types.Operator):
         sync_metadata(objects)
         if img.users == 0:
             bpy.data.images.remove(img)
+        return {"FINISHED"}
+
+
+def layered_parts(objects):
+    """The mesh objects among objects that show a decal layer (not flattened yet)."""
+    return [o for o in objects if o.type == "MESH"
+            and any(i.decal_press.mode == "LAYER" for i in object_decals(o))]
+
+
+class DECALPRESS_OT_flatten(bpy.types.Operator):
+    """Bake the decals of the selected objects into one texture, UV map and material per part, \
+in the scene. The 3MF exporter does this by itself (Layered Textures: Flatten); use this for \
+other formats or to check the result. Undo brings the decals back"""
+    bl_idname = "decal_press.flatten"
+    bl_label = "Flatten Decals"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and obj.type == "MESH" and bool(object_decals(obj))
+
+    def execute(self, context):
+        objects, meshes = [], set()
+        for obj in [context.active_object] + list(context.selected_objects):
+            if obj and obj.type == "MESH" and object_decals(obj) and obj.data not in meshes:
+                objects.append(obj)
+                meshes.add(obj.data)
+        editing = context.mode == "EDIT_MESH"
+        if editing:
+            bpy.ops.object.mode_set(mode="OBJECT")
+        done, problems = [], []
+        for obj in objects:
+            try:
+                result = flatten.flatten_object(obj)
+            except flatten.FlattenError as err:
+                problems.append(f"{obj.name}: {err}")
+                continue
+            for mat in result.old_materials:
+                if mat.users == 0 and (MADE_KEY in mat or BASE_KEY in mat):
+                    bpy.data.materials.remove(mat)
+            _batches.pop(obj.name, None)
+            sync_metadata([o for o in bpy.data.objects if o.data == obj.data])
+            problems += [f"{obj.name}: {w}" for w in result.warnings]
+            done.append(result)
+        if editing:
+            bpy.ops.object.mode_set(mode="EDIT")
+        if not done:
+            self.report({"WARNING"}, "; ".join(problems) or "Nothing to flatten")
+            return {"CANCELLED"}
+        w, h = done[0].image.size
+        what = (f"{done[0].image.name} ({w} x {h} px)" if len(done) == 1
+                else f"{len(done)} parts, one texture each")
+        self.report({"WARNING"} if problems else {"INFO"},
+                    "; ".join([f"Flattened {what}"] + problems))
         return {"FINISHED"}
 
 
@@ -2003,6 +2068,13 @@ class _DecalPanel:
             if any(m.type in SHAPE_MODIFIERS and m.show_viewport for m in obj.modifiers):
                 layout.label(text="Modifiers move the surface under the decals: "
                                   "apply them for exact placement", icon="INFO")
+            if layered_parts([obj]):
+                layout.label(text="3MF export flattens decals for other programs", icon="INFO")
+            layout.operator(DECALPRESS_OT_flatten.bl_idname, icon="TEXTURE")
+        flat = flattened_on_export.get(obj.session_uid)
+        if flat and not decals:
+            layout.label(text=f"{flat} decal(s) were flattened when this file was exported",
+                         icon="INFO")
         missing = unmatched.get(obj.session_uid)
         if missing:
             layout.label(text=f"{len(missing)} decal(s) from the 3MF file not found: "
@@ -2048,6 +2120,45 @@ class DECALPRESS_PT_sidebar(_DecalPanel, bpy.types.Panel):
     bl_category = "Decal"
 
 
+class DECALPRESS_PT_export_hint(bpy.types.Panel):
+    """A note in blender-3mf-io's export dialog when parts still have decal layers"""
+    bl_space_type = "FILE_BROWSER"
+    bl_region_type = "TOOL_PROPS"
+    bl_label = "Decal Press"
+    bl_options = {"HIDE_HEADER"}
+
+    @staticmethod
+    def _parts(context):
+        space = context.space_data
+        op = getattr(space, "active_operator", None)
+        if op is None or op.bl_idname != "EXPORT_MESH_OT_threemf":
+            return []
+        selected = getattr(op, "use_selection", False)
+        return layered_parts(context.selected_objects if selected else context.scene.objects)
+
+    @classmethod
+    def poll(cls, context):
+        return bool(cls._parts(context))
+
+    def draw(self, context):
+        n = len(self._parts(context))
+        op = context.space_data.active_operator
+        mode = getattr(op, "layered_textures", None)
+        col = self.layout.column(align=True)
+        parts = f"{n} part{'s' if n > 1 else ''}"
+        if mode == "FLATTEN":
+            col.label(text=f"Decals flattened on {parts}", icon="INFO")
+            col.label(text="Keep Layers: editable after import")
+        elif mode == "KEEP":
+            col.label(text=f"Decal layers on {parts}", icon="INFO")
+            col.label(text="Netfabb, SmartStream show one layer:")
+            col.label(text="Flatten for those")
+        else:  # a 3MF add-on without the option
+            col.label(text=f"Decal layers on {parts}", icon="INFO")
+            col.label(text="Netfabb, SmartStream show one layer:")
+            col.label(text="Flatten Decals first (undo restores)")
+
+
 PANELS = (DECALPRESS_PT_material, DECALPRESS_PT_material_cycles, DECALPRESS_PT_sidebar)
 
 
@@ -2070,7 +2181,7 @@ def _register_panels():
 
 classes = (DecalSettings, NewDecalSettings, DecalPreferences, DECALPRESS_OT_add,
            DECALPRESS_OT_rotate, DECALPRESS_OT_select, DECALPRESS_OT_refit,
-           DECALPRESS_OT_remove)
+           DECALPRESS_OT_remove, DECALPRESS_OT_flatten, DECALPRESS_PT_export_hint)
 
 
 def register():

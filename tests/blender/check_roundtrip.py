@@ -28,6 +28,12 @@ import io_mesh_3mf  # noqa: E402
 io_mesh_3mf.register()
 from io_mesh_3mf import api  # noqa: E402
 
+import inspect  # noqa: E402
+
+# blender-3mf-io 2.7.7-fork.20 flattens layers by default; these checks are about the layers.
+KEEP = ({"layered_textures": "KEEP"}
+        if "layered_textures" in inspect.signature(api.export_3mf).parameters else {})
+
 OUT = os.environ.get("OUT") or tempfile.mkdtemp(prefix="decal_press_roundtrip_")
 os.makedirs(OUT, exist_ok=True)
 front = lambda f: f.normal.y < -0.9  # noqa: E731
@@ -41,7 +47,7 @@ def check_(name, ok, detail=""):
 
 def export(name, **kw):
     path = os.path.join(OUT, name + ".3mf")
-    api.export_3mf(path, objects=[o for o in bpy.data.objects if o.type == "MESH"], **kw)
+    api.export_3mf(path, objects=[o for o in bpy.data.objects if o.type == "MESH"], **{**KEEP, **kw})
     return path
 
 
@@ -278,6 +284,20 @@ layered = [sl.material for sl in obj.material_slots if sl.material and any(
     n.type == "TEX_IMAGE" for n in sl.material.node_tree.nodes)]
 check_("metadata dropped: imports as a texture layer, not a decal, nothing reported",
        not adopted and not dp.object_decals(obj) and layered and not dp.unmatched)
+
+# Exported with Layered Textures: Flatten (the 3MF add-on's default since fork.20): the decals are
+# one plain texture, so the entry is dropped quietly and the panel says why.
+if KEEP:
+    clear()
+    make_text()
+    path = export("flattened_on_export", layered_textures="FLATTEN")
+    check_("flattened on export: no layers in the file", "multiproperties" not in model_xml(path))
+    res, adopted = reimport(path)
+    obj = next(o for o in res.objects if o.type == "MESH")
+    check_("flattened on export: imports as one texture, entry dropped, not reported missing",
+           not adopted and not dp.object_decals(obj) and dp.META_NAME not in obj
+           and not dp.unmatched.get(obj.session_uid)
+           and dp.flattened_on_export.get(obj.session_uid) == 1)
 
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")

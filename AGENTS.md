@@ -7,7 +7,7 @@ The human-facing overview is in [README.md](README.md).
 
 - **What it is:** a Blender add-on that puts text or image decals on selected faces as textures,
   layered over the faces' material (layered 3MF) or replacing it, for full-color printing.
-- **Status:** in development (0.6.0, 2026-11-30). Tested on Blender 5.2.3 only.
+- **Status:** in development (0.7.0, 2026-12-01). Tested on Blender 5.2.3 only.
 - **Runs in:** Blender 4.5+ as an extension (`decal_press/blender_manifest.toml`).
 
 ## Setup, test, package
@@ -32,6 +32,12 @@ The human-facing overview is in [README.md](README.md).
   come back editable (settings, pixels, nothing redrawn) and the same edit before and after gives
   the same pixels and UVs; several parts in one build; Strip Names & Metadata; a file whose
   metadata was dropped. About 15 s.
+- **Flatten:** `[MF=<same folder>] blender -b --factory-startup --python tests/blender/check_flatten.py`:
+  text, image and Replace decals, a textured base, overlapping decals; renders each part (Cycles)
+  before and after Flatten Decals and requires them to match; one image, material and UV map left;
+  with MF, exports (also an unflattened part through the exporter's Flatten), imports and compares
+  again. About 30 s. `OUT=` keeps the renders. `check_export.py` and `check_roundtrip.py` export
+  with *Keep Layers* (fork.20 flattens by default).
 - **Build a zip:** `cd decal_press && zip -r ../decal_press-<version>.zip . -x "__pycache__/*"`.
   Bump `version` in the manifest first.
 
@@ -39,12 +45,16 @@ The human-facing overview is in [README.md](README.md).
 
 ```
 decal_press/__init__.py   everything: drawing (blf), settings on the Image, materials, UV fit, operators, panel
+decal_press/flatten.py    Flatten (bpy and numpy only); an identical copy is in blender-3mf-io
+                          (io_mesh_3mf/export_3mf/flatten.py): change both together
 decal_press/fonts/        Nunito ExtraBold (static instance of the variable font, OFL)
 tests/blender/            check_decals.py (asserts), check_export.py (3MF XML, needs the 3MF fork),
                           check_roundtrip.py (export + import, needs the 3MF fork),
+                          check_flatten.py (Flatten, renders before and after),
                           check_undo.py and screenshots.py (real window, run through window.sh),
                           shapes.py (renders)
-docs/                     DECISIONS.md, PROMPT_STATS.md, images for the README
+docs/                     DECISIONS.md, COMPATIBILITY.md (what other programs show), PROMPT_STATS.md,
+                          images for the README
 ```
 
 ## Conventions
@@ -82,20 +92,25 @@ repo and pushed. Current state and next steps go here, the reasons behind decisi
 
 ## State and next steps
 
-Updated 2026-11-30 (0.6.0, 3MF round trip).
+Updated 2026-12-01 (0.7.0, Flatten).
 
-- **Version:** 0.6.0, pre-release on GitHub. History in [CHANGELOG.md](CHANGELOG.md). Unreleased
-  on main: nothing. VISION's milestone numbers are names now: 0.6.0 shipped the round trip (#20),
-  so Flatten (VISION "0.6") comes in the next minor.
-- **3MF round trip (0.6.0, #20 closed):** tested with blender-3mf-io 2.7.7-fork.19 (no change to
-  the fork). Not tested: the owner on real parts; a file passed through Bucket Builder itself
-  (the test exports several parts and a linked copy in one file). The fork prints "Object ... refers
-  to material collection N with index 0 which doesn't exist" when importing a Replace decal file,
-  with or without the metadata; the import is still correct (a fork issue, not reported yet).
+- **Version:** 0.7.0, pre-release on GitHub. History in [CHANGELOG.md](CHANGELOG.md). Unreleased
+  on main: nothing. VISION's milestone numbers are names: 0.6.0 shipped the round trip (#20),
+  0.7.0 Flatten (#11, VISION "0.6"); Placement (VISION "0.7", #12) is next.
+- **Flatten (0.7.0, #11 closed, DECISIONS D-016):** done in the 3MF exporter first (owner,
+  2026-12-01): blender-3mf-io 2.7.7-fork.20, branch `flatten-layered-textures` (from
+  `layered-textures`, merged into `test-all-prs`), *Layered Textures: Flatten* by default. The
+  button stays as an option. Not tested: a flattened file opened in SmartStream, Netfabb,
+  MiniMagics or 3D Builder (Windows VM), or printed; the owner on real parts.
+- **3MF round trip (0.6.0, #20):** needs *Keep Layers* since fork.20. The fork prints "Object ...
+  refers to material collection N with index 0 which doesn't exist" on some imports; harmless (a
+  fork issue, not reported yet).
+- **Object Mode placement (#21):** investigated, not built: click to place with a ray cast, faces
+  picked by connectivity and normal angle, today's fit and storage. First slice of #12.
 - **Builds:** every build gets a version bump, an annotated tag, a GitHub pre-release with the zip,
   a new download link on the Workbench row (ai-context, topics/workstation.md) and the zip sent to
   the owner first. Before a build, run `check_decals.py`, `window.sh check_undo.py`,
-  `window.sh screenshots.py` (look at them), `check_export.py` and `check_roundtrip.py`, then install the zip in a fresh
+  `window.sh screenshots.py` (look at them), `check_export.py`, `check_roundtrip.py` and `check_flatten.py`, then install the zip in a fresh
   config (`BLENDER_USER_CONFIG`/`BLENDER_USER_EXTENSIONS` in a temp folder, `blender --command
   extension install-file`, `addon_utils.enable(..., default_set=True)`) and add a decal.
 - **Repo:** `calvin-young/blender-decal-press` (renamed from `decal-press`; git follows the
@@ -115,17 +130,18 @@ Updated 2026-11-30 (0.6.0, 3MF round trip).
   sharp text first, image size won't matter; Dual Tone is a real target (5600 now, 1200 in about
   a year); the 580 and Dual Tone resolve the same (600 dpi head, bleed to about the PA 12 grain,
   55-60 um per HP); smallest text about 2 mm; build orientation doesn't change color.
-- **Open issues:** #10 (580 print), #11 Flatten (next big item), #12 two placement modes
-  (0.7), #13 API for Bucket Builder's labeled copies (0.8; Bucket Builder may get in touch about
+- **Open issues:** #10 (580 print), #12 two placement modes (next), #21 Object Mode placement
+  (first step of #12), #13 API for Bucket Builder's labeled copies (0.8; Bucket Builder may get in touch about
   2D labels; `decals_on` exists), #14 Dual Tone (0.8), #15 Replace overwrites the active UV map
-  (goes away with Flatten), #16 linked duplicates share decals, #17 speed (Edit Mode on dense
+  (Flatten exists now; removing Replace is an open question), #16 linked duplicates share decals, #17 speed (Edit Mode on dense
   meshes is the slow case: 1.4 s per step at 1.3M faces; a cache of the decal's corners would
   fix it), #18 Blender 4.5 untested.
-- **Suggested next steps:** the owner's test of 0.5.2 on real parts (none yet); #17 Edit Mode
-  cache; then Flatten (#11), shared by copy with the 3MF fork's export option (agree with the
-  3MF session; see the fork's AUDIT item 7 in ai-context).
+- **Suggested next steps:** the owner's test on real parts (none yet); open a flattened file in
+  the VM readers; #21 then #12 (placement); #17 Edit Mode cache.
 - **Owner decisions pending:** keep the panel in Material Properties or the Sidebar after trying
-  both (portfolio D3); the 580 print.
+  both (portfolio D3); the 580 print; remove Replace Material now that Flatten exists (VISION
+  0.6 planned it); Flatten as the exporter default for imported Magics files with placeholder
+  layers (they need Keep Layers).
 - **For other add-ons:** `decals_on(obj)` (in `__init__.py`) lists an object's decals with their
   text, size and problems, for Bucket Builder's export check (portfolio D6).
 - [docs/AUDIT.md](docs/AUDIT.md) (2026-11-12) and [docs/VISION.md](docs/VISION.md) hold the review

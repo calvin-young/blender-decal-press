@@ -17,7 +17,7 @@ summaries only, never prompt text.
 
 | Bugs found | UI tweaks | New features | Direction | Total |
 |---|---|---|---|---|
-| 3 | 5 | 8 | 8 | 24 |
+| 3 | 6 | 9 | 9 | 27 |
 
 ## Sessions
 
@@ -26,12 +26,16 @@ summaries only, never prompt text.
 | 2026-11-09/10 | Claude Code (workstation), Opus 5.5 | 6 | 13 | 0.1.0 to 0.4.0: text decals, layered and image decals, font, rename, fit on awkward faces, placement |
 | 2026-11-11/26 | Claude Code (workstation), Fable 5.2 then Opus 5.5 | 6 (relayed by an orchestrating session) | 10 | Audit, vision, bug hunt, 0.5.0 to 0.5.2, reader test in the VM |
 | 2026-11-30 | Claude Code (workstation), Opus 5.5 | 2 (relayed by an orchestrating session) | 2 | 3MF round-trip proposal (#20), then 0.6.0: editable decals after a 3MF import |
+| 2026-11-30/12-01 | Claude Code (workstation), Opus 5.5 | 2 (relayed by an orchestrating session) | 3 | 0.7.0: Flatten in the 3MF exporter (fork.20) and as a button, compatibility notes, Object Mode placement investigated (#21) |
 
 ## Steering
 
 Newest first, tagged with its kind (decide, correct, domain, tested, scope) and category (bug, ui,
 feature, direction).
 
+- 2026-12-01 [scope][feature]: can decals be applied without going into Edit Mode? (investigate, don't build yet)
+- 2026-12-01 [decide][direction]: flatten primarily in the 3MF exporter, with the Decal Press button as an option.
+- 2026-11-30 [scope][ui]: notes in the docs and UI that decals need flattening for programs like Netfabb, with recommendations.
 - 2026-11-30 [decide][direction]: metadata for Decal Press is good; losing editability after Magics and other tools is acceptable.
 - 2026-11-30 [scope][feature]: keep decals editable after a 3MF export and re-import with our own 3MF add-on, encoded in the 3MF without a hack.
 - 2026-11-23 [domain][direction]: 580 and Dual Tone resolve the same: 600 dpi printhead, bleed to about the PA 12 grain; smallest text about 2 mm; orientation doesn't change color.

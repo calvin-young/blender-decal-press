@@ -44,6 +44,8 @@ The four feedback items of 2026-11-11 and the audit's bugs. No change to how dec
 - Done: a note when a modifier changes the shape under a decal.
 
 ### 0.6 Flatten (owner's request 5)
+Built in 0.7.0 (2026-12-01), primarily as the 3MF exporter's default (owner's direction), with the
+button as an option; see DECISIONS D-016. "Replace Material" isn't removed yet (open question).
 One button turns a part's layers into one ordinary texture, and the 3MF exporter can do the same
 on export.
 - **Flatten Decals** on an object: one image, one UV map, one material per part. Undo restores
