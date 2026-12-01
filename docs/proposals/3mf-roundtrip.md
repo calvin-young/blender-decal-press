@@ -1,6 +1,7 @@
 # Proposal: editable decals after a 3MF round trip
 
-Status: proposal, 2026-11-30. Nothing here is built.
+Status: accepted by the owner and built in 0.6.0 (2026-11-30); what was built and where it
+differs from this proposal is in [DECISIONS D-015](../DECISIONS.md).
 
 **Question (owner, 2026-11-30):** a part labelled with Decal Press, exported with the blender-3mf-io
 fork and imported again, comes back with its decals as plain texture layers. Can the 3MF carry

@@ -15,6 +15,8 @@ image and the image is redrawn whenever a setting changes.
 """
 
 import atexit
+import hashlib
+import json
 import math
 import os
 import re
@@ -63,6 +65,8 @@ FONT_CANDIDATES = (
 _font_ids = {}  # path -> blf font id, or None when it didn't load or draw
 _drawn = {}  # decal image session_uid -> settings its pixels were drawn with
 font_warnings = {}  # decal image pointer -> message, shown in the panel
+_hashes = {}  # decal image session_uid -> pixel hash of what it shows
+unmatched = {}  # object session_uid -> names of decals in its 3MF metadata not found
 
 
 def _prefs():
@@ -354,12 +358,14 @@ def update_decal(img):
         img.name = name
     img.pixels.foreach_set(rgba.ravel())
     img.update()
+    _hashes.pop(img.session_uid, None)
     for mat in decal_materials(img):
         if s.mode == "REPLACE":
             mat.diffuse_color = (*(_lin(c) for c in s.background_color), 1.0)
             mat.name = img.name
         else:
             mat.name = "+".join([_base_name(mat)] + [n.image.name for n in decal_nodes(mat)])
+    sync_metadata(decal_objects(img))
 
 
 def _base_name(mat):
@@ -1127,6 +1133,8 @@ def refit(img, search=True, redraw=True, objects=None):
             me.update()
     if ok and redraw:
         update_decal(img)
+    elif ok:
+        sync_metadata(objects or decal_objects(img))
     return ok
 
 
@@ -1182,6 +1190,330 @@ def decals_on(obj):
                     "letter_mm": s.letter_mm if s.kind == "TEXT" else 0.0,
                     "problems": problems})
     return out
+
+
+# ---------------------------------------------------------------------------
+# 3MF round trip (DECISIONS D-015)
+#
+# Each object carries its decals' settings as one 3MF metadata entry, in the
+# custom property format blender-3mf-io reads and writes ({"value",
+# "datatype", "preserve"}): exported on the part's <object>, read back as a
+# custom property on import. adopt_imported() then finds each decal's image
+# among the imported textures and makes it an editable decal again. Programs
+# that drop the metadata leave a plain, printable texture layer.
+
+META_NAME = "dp:decals"
+META_NAMESPACE = "urn:decal-press"
+META_VERSION = 1
+NAMESPACES_PROPERTY = "3mf_metadata_namespaces"  # blender-3mf-io: {prefix: URI} on the scene
+# Settings that aren't written: derived from the import, UI state, or a pointer.
+_NOT_SAVED = {"rna_type", "name", "is_decal", "source", "uv_map", "show_expanded", "off_faces"}
+FONT_DIRS = ("C:/Windows/Fonts", "/System/Library/Fonts", "/Library/Fonts",
+             os.path.expanduser("~/Library/Fonts"), os.path.expanduser("~/.fonts"),
+             os.path.expanduser("~/.local/share/fonts"), "/usr/share/fonts",
+             "/usr/local/share/fonts")
+_adopt_seen = set()  # (object session_uid, metadata value) already looked at
+_adopt_queued = False
+
+
+def pixel_hash(img):
+    """SHA-256 of an image's size and 8-bit RGBA pixels.
+
+    The same before export and after import: a PNG keeps 8-bit pixels exactly,
+    whatever its encoder or compression.
+    """
+    cached = _hashes.get(img.session_uid) if img.decal_press.is_decal else None
+    if cached:
+        return cached
+    w, h = img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    digest = hashlib.sha256(f"{w}x{h}:".encode())
+    digest.update(np.clip(np.round(px * 255.0), 0, 255).astype(np.uint8).tobytes())
+    out = digest.hexdigest()
+    if img.decal_press.is_decal:
+        _hashes[img.session_uid] = out
+    return out
+
+
+def _settings_dict(s):
+    out = {}
+    for prop in s.bl_rna.properties:
+        key = prop.identifier
+        if key in _NOT_SAVED or prop.type in {"POINTER", "COLLECTION"}:
+            continue
+        value = getattr(s, key)
+        if key == "font_path":
+            value = os.path.basename(bpy.path.abspath(value)) if value else ""  # no local paths
+        elif getattr(prop, "is_array", False):
+            value = list(value)
+        out[key] = value
+    return out
+
+
+def _entry(img):
+    s = img.decal_press
+    entry = {"image_sha256": pixel_hash(img), "image_name": img.name,
+             "settings": _settings_dict(s)}
+    if s.kind == "IMAGE" and s.source:
+        entry["source_name"] = s.source.name
+    bases = {m.get(BASE_KEY) for m in decal_materials(img)}
+    names = sorted(b.name for b in bases if isinstance(b, bpy.types.Material))
+    if names:
+        entry["bases"] = names  # what the decal was put on, to give the faces back on Remove
+    return entry
+
+
+def sync_metadata(objects):
+    """Write each object's decals into its 3MF metadata entry (or remove the entry)."""
+    for obj in objects or ():
+        if obj is None or obj.type != "MESH":
+            continue
+        decals = object_decals(obj)
+        if not decals:
+            if META_NAME in obj:
+                del obj[META_NAME]
+            continue
+        value = json.dumps({"version": META_VERSION, "decals": [_entry(i) for i in decals]},
+                           separators=(",", ":"), sort_keys=True)
+        old = obj.get(META_NAME)
+        if not (hasattr(old, "get") and old.get("value") == value):
+            obj[META_NAME] = {"datatype": "xs:string", "preserve": True, "value": value}
+        for scene in set(obj.users_scene) | {bpy.context.scene}:
+            if scene is None:
+                continue
+            table = dict(scene.get(NAMESPACES_PROPERTY, {}))
+            if table.get("dp") != META_NAMESPACE:
+                table["dp"] = META_NAMESPACE
+                scene[NAMESPACES_PROPERTY] = table
+
+
+def _metadata(obj):
+    """The parsed dp:decals entry of obj, or None."""
+    entry = obj.get(META_NAME)
+    value = entry.get("value") if hasattr(entry, "get") else entry
+    if not isinstance(value, str):
+        return None
+    try:
+        data = json.loads(value)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("decals"), list) else None
+
+
+def _stem(name):
+    """An image name without extension, Blender's .001 or an importer's _1 suffix."""
+    name = re.sub(r"\.\d{3}$", "", os.path.basename(str(name or "")))
+    return os.path.splitext(name)[0] if name.lower().endswith((".png", ".jpg", ".jpeg")) else name
+
+
+def _texture_images(obj):
+    """Images shown through Image Texture nodes of obj's materials, in slot order."""
+    out = []
+    for slot in obj.material_slots:
+        mat = slot.material
+        for n in (mat.node_tree.nodes if mat and mat.node_tree else ()):
+            if n.type == "TEX_IMAGE" and n.image and n.image not in out:
+                out.append(n.image)
+    return out
+
+
+def _match(entry, candidates, hashes):
+    want = entry.get("image_sha256")
+    if want:
+        for img in candidates:
+            if img.size[0] and img not in hashes:
+                hashes[img] = pixel_hash(img)
+            if hashes.get(img) == want:
+                return img
+    name = _stem(entry.get("image_name"))
+    for key in (lambda i: _stem(i.get("3mf_path", "")), lambda i: _stem(i.name),
+                lambda i: re.sub(r"_\d+$", "", _stem(i.name))):
+        for img in candidates:
+            if name and key(img) == name:
+                return img
+    return None
+
+
+def _find_font(name):
+    """A font file called name: the default, a known font, or one in the usual font folders."""
+    if not name or name == os.path.basename(BUNDLED_FONT):
+        return ""
+    prefs = _prefs()
+    known = [prefs.default_font if prefs else "", *FONT_CANDIDATES]
+    for p in known:
+        if p and os.path.basename(bpy.path.abspath(p)) == name and os.path.isfile(bpy.path.abspath(p)):
+            return p
+    for folder in FONT_DIRS:
+        for root, _dirs, files in os.walk(folder) if os.path.isdir(folder) else ():
+            if name in files:
+                return os.path.join(root, name)
+    return name  # not here: drawing falls back to the default font and says so
+
+
+def _bottom_color(mat):
+    """Color of the bottom layer of an imported layered material, or None."""
+    if mat is None or mat.node_tree is None:
+        return None
+    rgb = next((n for n in mat.node_tree.nodes if n.type == "RGB"), None)
+    return tuple(rgb.outputs[0].default_value[:]) if rgb else None
+
+
+def _find_base(obj, names, layered):
+    """The material a decal was put on: the plain material of obj named in its metadata that
+    looks most like the layered material's bottom layer, or (layered only) a new one of that
+    color. Existing materials outside obj are never touched."""
+    color = _bottom_color(layered)
+    found = []
+    for slot in obj.material_slots:
+        mat = slot.material
+        if (mat and re.sub(r"\.\d{3}$", "", mat.name) in names and not mat.get("3mf_layered")
+                and MADE_KEY not in mat and mat not in found and not any(
+                    n.type == "TEX_IMAGE" for n in (mat.node_tree.nodes if mat.node_tree else ()))):
+            found.append(mat)
+    if found:
+        if color is None:
+            return found[0]
+        def distance(mat):
+            bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) \
+                if mat.node_tree else None
+            c = bsdf.inputs["Base Color"].default_value[:] if bsdf else mat.diffuse_color[:]
+            return sum((x - y) ** 2 for x, y in zip(c[:3], color[:3]))
+        return min(found, key=distance)
+    if color is None:
+        return None
+    base = _new_material(names[0] if names else "Material")
+    _principled(base).inputs["Base Color"].default_value = color
+    base.diffuse_color = color
+    return base
+
+
+def _source_from(img, s, name):
+    """The picture of an image decal, cut from the decal image (already keyed)."""
+    canvas = _canvas(s)
+    w, h = img.size
+    if not canvas or not w or not h:
+        return None
+    x0, y0, x1, y1 = canvas
+    ppm = w / (x1 - x0)
+    pad = _pad_mm(s)
+    hw, hh = s.width_mm / 2 - pad, s.height_mm / 2 - pad
+    c0, c1 = max(0, round((-hw - x0) * ppm)), min(w, round((hw - x0) * ppm))
+    r0, r1 = max(0, round((-hh - y0) * ppm)), min(h, round((hh - y0) * ppm))
+    if c1 - c0 < 1 or r1 - r0 < 1:
+        return None
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    crop = np.ascontiguousarray(px.reshape(h, w, 4)[r0:r1, c0:c1])
+    src = bpy.data.images.new(name or f"{img.name} source", c1 - c0, r1 - r0, alpha=True)
+    src.alpha_mode = "STRAIGHT"
+    src.pixels.foreach_set(crop.ravel())
+    src.pack()
+    return src
+
+
+def _adopt(obj, img, entry):
+    """Make imported image img an editable decal again, from its metadata entry."""
+    s = img.decal_press
+    for key, value in (entry.get("settings") or {}).items():
+        if key in _NOT_SAVED or key not in s.bl_rna.properties:
+            continue  # a newer version's setting, or one rebuilt from the import
+        try:
+            setattr(s, key, value)
+        except (TypeError, ValueError, AttributeError):
+            pass
+    s.font_path = _find_font(s.font_path)
+    mats = [slot.material for slot in obj.material_slots if slot.material
+            and slot.material.node_tree and any(n.type == "TEX_IMAGE" and n.image == img
+                                                for n in slot.material.node_tree.nodes)]
+    uv_map = ""
+    for mat in mats:
+        for n in mat.node_tree.nodes:
+            if n.type == "TEX_IMAGE" and n.image == img and n.inputs["Vector"].is_linked:
+                src = n.inputs["Vector"].links[0].from_node
+                if src.type == "UVMAP" and src.uv_map:
+                    uv_map = uv_map or src.uv_map
+    active = obj.data.uv_layers.active
+    s.uv_map = uv_map or (active.name if active else "UVMap")
+    for mat in mats:
+        mat[MADE_KEY] = True
+        if not isinstance(mat.get(BASE_KEY), bpy.types.Material):
+            names = [str(n) for n in entry.get("bases") or () if n]
+            if mat.get("3mf_base_material"):
+                names.append(str(mat["3mf_base_material"]))
+            base = _find_base(obj, names, mat if s.mode == "LAYER" else None)
+            if base is not None:
+                mat[BASE_KEY] = base
+    if s.kind == "IMAGE":
+        s.source = _source_from(img, s, entry.get("source_name"))
+        s.use_key = False  # the cut-out is already keyed
+    img.alpha_mode = "STRAIGHT"
+    s.is_decal = True
+    _drawn[img.session_uid] = _drawn_with(s)  # nothing to redraw until it's edited
+
+
+def adopt_decals(obj):
+    """Turn the decals named in obj's 3MF metadata back into editable decals.
+
+    Images are matched by pixel hash, then by the texture's 3MF path, then by
+    name. Returns the adopted images; entries not found go to ``unmatched``.
+    """
+    data = _metadata(obj) if obj.type == "MESH" else None
+    if data is None:
+        return []
+    have = {_stem(i.name) for i in object_decals(obj)}
+    candidates = [i for i in _texture_images(obj) if not i.decal_press.is_decal]
+    hashes, adopted, missing = {}, [], []
+    for entry in data["decals"]:
+        if not isinstance(entry, dict):
+            continue
+        img = _match(entry, candidates, hashes) if candidates else None
+        if img is None:
+            if _stem(entry.get("image_name")) not in have:
+                missing.append(str(entry.get("image_name") or "?"))
+            continue
+        _adopt(obj, img, entry)
+        candidates.remove(img)
+        adopted.append(img)
+    if missing:
+        unmatched[obj.session_uid] = missing
+    else:
+        unmatched.pop(obj.session_uid, None)
+    return adopted
+
+
+def adopt_imported(objects=None):
+    """Adopt the decals of every object with new dp:decals metadata (after a 3MF import)."""
+    adopted = []
+    for obj in objects if objects is not None else list(bpy.data.objects):
+        entry = obj.get(META_NAME) if obj.type == "MESH" else None
+        if entry is None:
+            continue
+        key = (obj.session_uid, str(entry.get("value") if hasattr(entry, "get") else entry))
+        if key in _adopt_seen and objects is None:
+            continue
+        _adopt_seen.add(key)
+        adopted += adopt_decals(obj)
+    if adopted:
+        _batches.clear()
+    return adopted
+
+
+def _adopt_timer():
+    global _adopt_queued
+    _adopt_queued = False
+    try:
+        adopt_imported()
+    except Exception as e:  # never break the user's session over metadata
+        print(f"Decal Press: couldn't adopt decals from 3MF metadata: {e}")
+    return None
+
+
+def _queue_adoption():
+    global _adopt_queued
+    if not _adopt_queued:
+        _adopt_queued = True
+        bpy.app.timers.register(_adopt_timer, first_interval=0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -1376,6 +1708,8 @@ class DECALPRESS_OT_remove(_DecalOperator, bpy.types.Operator):
         for mat in decal_materials(img):
             if mat.users == 0:
                 bpy.data.materials.remove(mat)
+        s.is_decal = False  # out of the objects' 3MF metadata even if the image stays
+        sync_metadata(objects)
         if img.users == 0:
             bpy.data.images.remove(img)
         return {"FINISHED"}
@@ -1497,6 +1831,14 @@ def _draw_solid():
 
 @persistent
 def _on_depsgraph(scene, depsgraph):
+    if depsgraph.id_type_updated("OBJECT"):
+        for update in depsgraph.updates:
+            obj = update.id.original if isinstance(update.id, bpy.types.Object) else None
+            entry = obj.get(META_NAME) if obj is not None and obj.type == "MESH" else None
+            if entry is not None and (obj.session_uid, str(
+                    entry.get("value") if hasattr(entry, "get") else entry)) not in _adopt_seen:
+                _queue_adoption()
+                break
     for update in depsgraph.updates:
         if isinstance(update.id, bpy.types.Object):
             if update.is_updated_geometry or update.is_updated_shading:
@@ -1514,6 +1856,9 @@ def _on_load(*_):
     _coverage.clear()
     _batches.clear()
     _drawn.clear()
+    _hashes.clear()
+    unmatched.clear()
+    _adopt_seen.clear()
     font_warnings.clear()
 
 
@@ -1658,6 +2003,10 @@ class _DecalPanel:
             if any(m.type in SHAPE_MODIFIERS and m.show_viewport for m in obj.modifiers):
                 layout.label(text="Modifiers move the surface under the decals: "
                                   "apply them for exact placement", icon="INFO")
+        missing = unmatched.get(obj.session_uid)
+        if missing:
+            layout.label(text=f"{len(missing)} decal(s) from the 3MF file not found: "
+                              "they stay plain textures", icon="INFO")
 
         if context.mode != "EDIT_MESH":
             layout.label(text="Select faces in Edit Mode to add a decal", icon="INFO")

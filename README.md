@@ -21,6 +21,11 @@ printing (e.g. HP MJF 580): legible labels and logos with no embossing or engrav
 - **Visible in every shading mode,** including Solid, so no part gets printed with a decal nobody
   saw. The panel lists every decal on the object.
 - Everything is packed into the .blend and survives saving and undo.
+- **Still editable after a 3MF round trip** with
+  [blender-3mf-io](https://github.com/calvin-young/blender-3mf-io): the settings travel in each
+  part's 3MF metadata, so an exported part imported again has its decals back, ready to edit.
+  Files saved by programs that drop the metadata still import with the decal as a printable
+  texture layer, just not editable.
 
 ![Decals on a cylinder cap, an L-shaped plate, a triangle, Suzanne, a sphere and a turned, scaled one](docs/images/shapes.png)
 
@@ -55,13 +60,18 @@ with its settings. By default the selected faces get a copy of their material in
 Material* instead gives the faces an opaque material with the decal drawn on a background color,
 which defaults to the faces' previous color.
 
+Each object also keeps its decals' settings as one 3MF metadata entry (`dp:decals`, namespace
+`urn:decal-press`), which blender-3mf-io writes on the part's `<object>`. After an import, Decal
+Press finds each decal's image among the imported textures (by its pixels, then by name) and makes
+it a decal again. *Strip Names & Metadata* leaves the entry out.
+
 The UVs are a flat projection along the selection's average normal, so a strongly curved selection
 stretches the decal where the surface turns away. See [docs/DECISIONS.md](docs/DECISIONS.md) for
 how the fit works and why. Text is drawn with Blender's own `blf` module. 1 Blender unit = 1 mm.
 
 ## Status
 
-0.5.1, in development. Tested on Blender 5.2.3 only; declared for 4.5 and newer (`blf.bind_imbuf`
+0.6.0, in development. Tested on Blender 5.2.3 only; declared for 4.5 and newer (`blf.bind_imbuf`
 first appears in the 4.5 release notes), but 4.5 is untested
 ([issue](https://github.com/calvin-young/blender-decal-press/issues)). Not yet printed from a file
 exported by this add-on. Version history: [CHANGELOG.md](CHANGELOG.md).

@@ -20,6 +20,39 @@ Newest first within each section.
 
 ## Decisions
 
+### D-015: Decal settings travel in each part's 3MF object metadata (0.6.0)
+The owner asked for decals that stay editable after a 3MF export and import with our 3MF add-on,
+without a hack, and accepted the recommendation in
+[proposals/3mf-roundtrip.md](proposals/3mf-roundtrip.md) (2026-11-30), including that other
+programs drop it. Each object holds one custom property `dp:decals` in blender-3mf-io's metadata
+format (`{"value", "datatype", "preserve"}`, namespace `urn:decal-press` recorded on the scene),
+so the 3MF add-on writes it into the `<object>`'s `<metadatagroup>` and reads it back with no
+change on its side. The value is JSON: `version`, and per decal its pixel hash, image name,
+settings by name (unknown keys ignored on read; the font as a file name, never a local path), the
+base materials' names and an image decal's picture name.
+- **Kept up to date on every change** (redraw, placement, Remove), because there is no export hook;
+  the hash is cached per drawing (about 20 ms for a typical text decal, 0.5 s at the 16 MP limit).
+  The proposal's optional hook in the 3MF add-on wasn't needed. Known gap: an entry goes stale only
+  if decals change without a Decal Press operation (e.g. joining objects, reassigning materials by
+  hand); the decal then imports as a plain texture.
+- **Matching:** SHA-256 of the image's size and 8-bit RGBA pixels (PNG keeps them exactly, unlike
+  file bytes), then the texture's `3mf_path`, then the image name. Runs from a depsgraph handler
+  after any import (deferred to a timer) and through `adopt_imported()`. Entries whose image isn't
+  found are listed in the panel. An image that is already a decal (reused by the importer) is left
+  as it is.
+- **Base material:** the layered material's base layer comes back as a color, so the base is the
+  object's plain material named in the entry (the closest in color when several), or a new one of
+  that color, so Remove gives the faces a real material. Existing materials outside the imported
+  object are never touched.
+- **Image decals:** instead of writing the source picture as a second texture (proposal item 3),
+  the picture is cut back out of the decal image (inside the margin), already keyed, so Remove
+  Color is turned off. Same resolution unless the canvas limit had thinned it. A Replace image
+  decal's cut-out has the background baked in.
+- **Several parts in one build:** each object carries its own entry; linked copies share it with
+  their mesh's decals. Tested with two parts and a linked copy in one file.
+- **Strip Names & Metadata** already removes every custom metadata entry. Flatten (planned) will
+  remove a decal, and with it its entry.
+
 ### D-014: The image covers every face the decal is on (0.5.2)
 3MF lets a texture say what happens outside its image (`tilestyle` none or clamp), but MiniMagics
 23.5 and SmartStream 2.0 repeat the texture anyway (tested in the Windows VM, 2026-11-26). Any

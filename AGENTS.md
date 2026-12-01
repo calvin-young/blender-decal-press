@@ -7,7 +7,7 @@ The human-facing overview is in [README.md](README.md).
 
 - **What it is:** a Blender add-on that puts text or image decals on selected faces as textures,
   layered over the faces' material (layered 3MF) or replacing it, for full-color printing.
-- **Status:** in development (0.5.2, 2026-11-26). Tested on Blender 5.2.3 only.
+- **Status:** in development (0.6.0, 2026-11-30). Tested on Blender 5.2.3 only.
 - **Runs in:** Blender 4.5+ as an extension (`decal_press/blender_manifest.toml`).
 
 ## Setup, test, package
@@ -27,6 +27,11 @@ The human-facing overview is in [README.md](README.md).
 - **3MF export check:** `MF=<folder with io_mesh_3mf> blender -b --factory-startup --python
   tests/blender/check_export.py`, with the fork's layered-texture export (e.g. `git -C
   ~/dev/blender-3mf-io archive test-all-prs io_mesh_3mf | tar -x -C /tmp/mf`). Checks the XML.
+- **3MF round trip:** `MF=<same folder> blender -b --factory-startup --python
+  tests/blender/check_roundtrip.py`: text, image and Replace decals exported and imported again
+  come back editable (settings, pixels, nothing redrawn) and the same edit before and after gives
+  the same pixels and UVs; several parts in one build; Strip Names & Metadata; a file whose
+  metadata was dropped. About 15 s.
 - **Build a zip:** `cd decal_press && zip -r ../decal_press-<version>.zip . -x "__pycache__/*"`.
   Bump `version` in the manifest first.
 
@@ -36,6 +41,7 @@ The human-facing overview is in [README.md](README.md).
 decal_press/__init__.py   everything: drawing (blf), settings on the Image, materials, UV fit, operators, panel
 decal_press/fonts/        Nunito ExtraBold (static instance of the variable font, OFL)
 tests/blender/            check_decals.py (asserts), check_export.py (3MF XML, needs the 3MF fork),
+                          check_roundtrip.py (export + import, needs the 3MF fork),
                           check_undo.py and screenshots.py (real window, run through window.sh),
                           shapes.py (renders)
 docs/                     DECISIONS.md, PROMPT_STATS.md, images for the README
@@ -61,6 +67,10 @@ docs/                     DECISIONS.md, PROMPT_STATS.md, images for the README
   decal is pasted into it (`_compose`). Readers repeat textures outside the image. Tests check it.
 - Text resolution: 48 px/mm (two texels per 600 dpi printhead dot), at least 256 px short side,
   at most 8192 px a side and 16 MP (DECISIONS D-009).
+- Each object's `dp:decals` custom property (blender-3mf-io's metadata format) mirrors its decals'
+  settings for the 3MF round trip; `sync_metadata` rewrites it after every change, and
+  `adopt_imported` turns imported textures back into decals (DECISIONS D-015). A new setting is
+  carried automatically; add it to `_NOT_SAVED` if it's derived or UI state.
 - SPDX `GPL-3.0-or-later` header on every source file.
 - UI/UX matters more to the maintainer than code style.
 
@@ -72,14 +82,20 @@ repo and pushed. Current state and next steps go here, the reasons behind decisi
 
 ## State and next steps
 
-Updated 2026-11-26 at the end of the sprint session (hand-over to a fresh thread).
+Updated 2026-11-30 (0.6.0, 3MF round trip).
 
-- **Version:** 0.5.2, pre-release on GitHub, Workbench row up to date. History in
-  [CHANGELOG.md](CHANGELOG.md). Unreleased on main: nothing.
+- **Version:** 0.6.0, pre-release on GitHub. History in [CHANGELOG.md](CHANGELOG.md). Unreleased
+  on main: nothing. VISION's milestone numbers are names now: 0.6.0 shipped the round trip (#20),
+  so Flatten (VISION "0.6") comes in the next minor.
+- **3MF round trip (0.6.0, #20 closed):** tested with blender-3mf-io 2.7.7-fork.19 (no change to
+  the fork). Not tested: the owner on real parts; a file passed through Bucket Builder itself
+  (the test exports several parts and a linked copy in one file). The fork prints "Object ... refers
+  to material collection N with index 0 which doesn't exist" when importing a Replace decal file,
+  with or without the metadata; the import is still correct (a fork issue, not reported yet).
 - **Builds:** every build gets a version bump, an annotated tag, a GitHub pre-release with the zip,
   a new download link on the Workbench row (ai-context, topics/workstation.md) and the zip sent to
   the owner first. Before a build, run `check_decals.py`, `window.sh check_undo.py`,
-  `window.sh screenshots.py` (look at them) and `check_export.py`, then install the zip in a fresh
+  `window.sh screenshots.py` (look at them), `check_export.py` and `check_roundtrip.py`, then install the zip in a fresh
   config (`BLENDER_USER_CONFIG`/`BLENDER_USER_EXTENSIONS` in a temp folder, `blender --command
   extension install-file`, `addon_utils.enable(..., default_set=True)`) and add a decal.
 - **Repo:** `calvin-young/blender-decal-press` (renamed from `decal-press`; git follows the
@@ -99,15 +115,14 @@ Updated 2026-11-26 at the end of the sprint session (hand-over to a fresh thread
   sharp text first, image size won't matter; Dual Tone is a real target (5600 now, 1200 in about
   a year); the 580 and Dual Tone resolve the same (600 dpi head, bleed to about the PA 12 grain,
   55-60 um per HP); smallest text about 2 mm; build orientation doesn't change color.
-- **Open issues:** #10 (580 print), #11 Flatten (0.6, next big item), #12 two placement modes
+- **Open issues:** #10 (580 print), #11 Flatten (next big item), #12 two placement modes
   (0.7), #13 API for Bucket Builder's labeled copies (0.8; Bucket Builder may get in touch about
   2D labels; `decals_on` exists), #14 Dual Tone (0.8), #15 Replace overwrites the active UV map
   (goes away with Flatten), #16 linked duplicates share decals, #17 speed (Edit Mode on dense
   meshes is the slow case: 1.4 s per step at 1.3M faces; a cache of the decal's corners would
-  fix it), #18 Blender 4.5 untested, #20 editable decals after a 3MF round trip (proposal in
-  `docs/proposals/3mf-roundtrip.md`, 2026-11-30; not built, waiting on the owner).
+  fix it), #18 Blender 4.5 untested.
 - **Suggested next steps:** the owner's test of 0.5.2 on real parts (none yet); #17 Edit Mode
-  cache; then 0.6 Flatten (#11), shared by copy with the 3MF fork's export option (agree with the
+  cache; then Flatten (#11), shared by copy with the 3MF fork's export option (agree with the
   3MF session; see the fork's AUDIT item 7 in ai-context).
 - **Owner decisions pending:** keep the panel in Material Properties or the Sidebar after trying
   both (portfolio D3); the 580 print.

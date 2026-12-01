@@ -3,6 +3,19 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
+## 0.6.0 (2026-11-30)
+
+- **Decals stay editable through a 3MF round trip** (#20). Each object keeps its decals' settings
+  in one 3MF metadata entry, `dp:decals`, which blender-3mf-io (2.7.7-fork.12 or later) exports
+  on the part's `<object>` and imports again. After an import, each decal's image is found among
+  the imported textures (by pixel hash, then texture path, then name) and becomes an editable
+  decal with its settings, UV map and base material; nothing is redrawn until it's edited. Image
+  decals get their picture back, cut out of the decal image (already keyed). Works for several
+  parts in one build file. Strip Names & Metadata leaves the entry out; files from programs that
+  drop object metadata (all tested so far) import as a plain texture layer.
+- `adopt_imported()` for scripts: adopts decals from imported objects' metadata (it also runs by
+  itself after an import).
+
 ## 0.5.2 (2026-11-26)
 
 - **Decals repeated in MiniMagics and SmartStream.** Both readers repeat a texture outside its
