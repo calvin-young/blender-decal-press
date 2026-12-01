@@ -36,7 +36,7 @@ from bpy.props import (BoolProperty, EnumProperty, FloatProperty,
                        StringProperty)
 from mathutils import Vector
 
-from . import flatten
+from . import flatten, place
 
 MAX_PIXELS = 8192  # longest image side
 MAX_TOTAL_PIXELS = 16_000_000  # whole text image, about 256 MB while drawing
@@ -67,6 +67,9 @@ FONT_CANDIDATES = (
 
 _font_ids = {}  # path -> blf font id, or None when it didn't load or draw
 _drawn = {}  # decal image session_uid -> settings its pixels were drawn with
+# decal image session_uid -> its address when drawn. Undo and redo re-read a changed or
+# re-created image from the undo file, with blank pixels and a new address.
+_drawn_at = {}
 font_warnings = {}  # decal image pointer -> message, shown in the panel
 _hashes = {}  # decal image session_uid -> pixel hash of what it shows
 unmatched = {}  # object session_uid -> names of decals in its 3MF metadata not found
@@ -349,6 +352,7 @@ def update_decal(img):
     """Redraw and rename decal image img. It's packed when the file is saved."""
     s = img.decal_press
     _drawn[img.session_uid] = _drawn_with(s)
+    _drawn_at[img.session_uid] = img.as_pointer()
     if s.kind == "IMAGE" and s.source and s.source.source == "FILE" and not s.source.packed_file:
         s.source.pack()  # keep the original with the .blend, for later edits
     rgba = decal_pixels(s)
@@ -483,6 +487,13 @@ class DecalSettings(bpy.types.PropertyGroup):
     height_mm: FloatProperty(default=10.0)
     uv_map: StringProperty()
     show_expanded: BoolProperty(default=True)
+    # Placed on the surface in Object Mode (Place Decal): the decal's frame in the object's
+    # own space and the box drawn for it in mm. Used instead of the fit's frame and clear area.
+    placed: BoolProperty(default=False)
+    place_center: FloatVectorProperty(size=3)
+    place_normal: FloatVectorProperty(size=3, default=(0.0, 0.0, 1.0))
+    place_u: FloatVectorProperty(size=3, default=(1.0, 0.0, 0.0))
+    place_size: FloatVectorProperty(size=2, default=(10.0, 10.0))
 
 
 class NewDecalSettings(bpy.types.PropertyGroup):
@@ -491,6 +502,10 @@ class NewDecalSettings(bpy.types.PropertyGroup):
     mode: EnumProperty(items=MODES, default="LAYER")
     text: StringProperty(name="Text", default="Label")
     image: PointerProperty(name="Image", type=bpy.types.Image, poll=_not_decal)
+    letter_height: FloatProperty(
+        name="Letter Height", min=0.5, soft_max=50.0, default=5.0, precision=1,
+        description="Height of the capital letters when Place Decal places text with a click, "
+                    "in mm")
 
 
 class DecalPreferences(bpy.types.AddonPreferences):
@@ -677,6 +692,12 @@ def _prepare_slots(obj):
     if not obj.material_slots:
         obj.data.materials.append(None)
     last = len(obj.material_slots) - 1
+    if obj.mode != "EDIT":
+        me = obj.data
+        index = _mesh_array(me, "material_index", len(me.polygons))
+        if (index > last).any():
+            me.polygons.foreach_set("material_index", np.minimum(index, last))
+        return
     bm = bmesh.from_edit_mesh(obj.data)
     changed = False
     for f in bm.faces:
@@ -690,8 +711,9 @@ def _prepare_slots(obj):
 def _face_indices(obj):
     """Material index of every face, from Edit Mode data when editing."""
     if obj.mode == "EDIT":
-        return [f.material_index for f in bmesh.from_edit_mesh(obj.data).faces]
-    return [p.material_index for p in obj.data.polygons]
+        return np.array([f.material_index for f in bmesh.from_edit_mesh(obj.data).faces],
+                        dtype=np.int32)
+    return _mesh_array(obj.data, "material_index", len(obj.data.polygons))
 
 
 def _move_faces(obj, old, new):
@@ -710,7 +732,7 @@ def _move_faces(obj, old, new):
 
 def _drop_unused_decal_slots(obj):
     """Remove slots holding a decal material that no face uses any more."""
-    used = set(_face_indices(obj))
+    used = set(np.unique(_face_indices(obj)).tolist())
     for i in reversed(range(len(obj.material_slots))):
         mat = obj.material_slots[i].material
         if i in used or mat is None or not (decal_nodes(mat) or MADE_KEY in mat
@@ -1028,18 +1050,20 @@ def fit_decal(obj, img, search=True):
     mw = np.array(obj.matrix_world, dtype=np.float64)
     world = co.reshape(-1, 3).astype(np.float64) @ mw[:3, :3].T + mw[:3, 3]
 
-    # Sum of p x p_next over every face's edges: twice the area-weighted normal.
-    # A mirroring transform reverses the winding, so flip it back.
     corners = world[verts]
-    normal = Vector(np.cross(corners, corners[nxt]).sum(axis=0))
-    if np.linalg.det(mw[:3, :3]) < 0:
-        normal = -normal
-    if normal.length < 1e-9:
-        return None
-    normal.normalize()
-
     points = world[np.unique(verts)]
-    u, v = _frame_axes(normal, points, s.rotation)
+    if s.placed:
+        normal, u, v = _placed_axes(obj, s)
+    else:
+        # Sum of p x p_next over every face's edges: twice the area-weighted normal.
+        # A mirroring transform reverses the winding, so flip it back.
+        normal = Vector(np.cross(corners, corners[nxt]).sum(axis=0))
+        if np.linalg.det(mw[:3, :3]) < 0:
+            normal = -normal
+        if normal.length < 1e-9:
+            return None
+        normal.normalize()
+        u, v = _frame_axes(normal, points, s.rotation)
     uv_axes = np.array([u[:], v[:]]).T
     pu, pv = (points @ uv_axes).T
     umin, vmin = pu.min(), pv.min()
@@ -1047,7 +1071,13 @@ def fit_decal(obj, img, search=True):
     if width < 1e-6 or height < 1e-6:
         return None
 
-    if search or s.fit_rect[2] <= s.fit_rect[0]:
+    if s.placed:
+        # The box it was placed with, centred where it was placed.
+        c = obj.matrix_world @ Vector(s.place_center)
+        w, h = s.place_size if s.rotation % 2 == 0 else tuple(reversed(s.place_size))
+        cu0, cv0 = c.dot(u) - umin, c.dot(v) - vmin
+        s.fit_rect = (cu0 - w / 2, cv0 - h / 2, cu0 + w / 2, cv0 + h / 2)
+    elif search or s.fit_rect[2] <= s.fit_rect[0]:
         if s.fit == "CLEAR":
             me.calc_loop_triangles()
             nt = len(me.loop_triangles)
@@ -1089,6 +1119,18 @@ def fit_decal(obj, img, search=True):
     s.canvas = (x0, y0, x1, y1)
     s.width_mm, s.height_mm = dw, dh
     return faces, loops, uv
+
+
+def _placed_axes(obj, s):
+    """World (normal, u, v) of a decal placed on the surface, turned by its quarter turns."""
+    m = obj.matrix_world.to_3x3()
+    n = (m.inverted_safe().transposed() @ Vector(s.place_normal)).normalized()
+    u = m @ Vector(s.place_u)
+    u = (u - n * u.dot(n)).normalized()
+    v = n.cross(u)
+    for _ in range(s.rotation):
+        u, v = v, -u
+    return n, u, v
 
 
 def decal_objects(img):
@@ -1454,6 +1496,7 @@ def _adopt(obj, img, entry):
     img.alpha_mode = "STRAIGHT"
     s.is_decal = True
     _drawn[img.session_uid] = _drawn_with(s)  # nothing to redraw until it's edited
+    _drawn_at[img.session_uid] = img.as_pointer()
 
 
 def adopt_decals(obj):
@@ -1587,45 +1630,477 @@ class DECALPRESS_OT_add(bpy.types.Operator):
         """Put a new decal on obj's selected faces. _check passed."""
         _prepare_slots(obj)
         bm = bmesh.from_edit_mesh(obj.data)  # slot changes can rebuild it
-        selected = [f for f in bm.faces if f.select]
-        slots = obj.material_slots
-        bases = {f.index: slots[f.material_index].material for f in selected}
+        new_decal(obj, new, [f.index for f in bm.faces if f.select])
 
-        img = bpy.data.images.new("Decal", 4, 4, alpha=True)
-        img.alpha_mode = "STRAIGHT"
-        s = img.decal_press
-        s.kind, s.mode = new.kind, new.mode
-        if new.kind == "TEXT":
-            s.text = new.text
-        else:
-            s.source = new.image
-        first = next(iter(bases.values()))
-        s.background_color = _base_color(first) or (1.0, 1.0, 1.0)
-        img.name = decal_name(s)
 
-        if new.mode == "LAYER":
-            s.uv_map = _free_layer_uv(obj)
-            copies = {}
-            for base in set(bases.values()):
-                copies[base] = layered_copy(base, img, s.uv_map)
-            targets = {fi: copies[b] for fi, b in bases.items()}
-        else:
-            mat = replace_material(img)
-            if first:
-                mat[BASE_KEY] = first.get(BASE_KEY) or first
-            targets = {fi: mat for fi in bases}
-        index = {m: _slot_index(obj, m) for m in set(targets.values())}
+def new_decal(obj, new, faces, **settings):
+    """A new decal from new (NewDecalSettings) on faces of obj, in Edit or Object Mode.
 
+    _prepare_slots(obj) ran. settings are set on the decal before its first fit.
+    """
+    faces = np.asarray(faces, dtype=np.int64)
+    slots = obj.material_slots
+    index = _face_indices(obj)
+    bases = {int(i): slots[int(i)].material for i in np.unique(index[faces])}
+
+    img = bpy.data.images.new("Decal", 4, 4, alpha=True)
+    img.alpha_mode = "STRAIGHT"
+    s = img.decal_press
+    s.kind, s.mode = new.kind, new.mode
+    if new.kind == "TEXT":
+        s.text = new.text
+    else:
+        s.source = new.image
+    first = bases[int(index[faces[0]])]
+    s.background_color = _base_color(first) or (1.0, 1.0, 1.0)
+    img.name = decal_name(s)
+
+    if new.mode == "LAYER":
+        s.uv_map = _free_layer_uv(obj)
+        copies = {}
+        for base in set(bases.values()):
+            copies[base] = layered_copy(base, img, s.uv_map)
+        targets = {i: copies[b] for i, b in bases.items()}
+    else:
+        mat = replace_material(img)
+        if first:
+            mat[BASE_KEY] = first.get(BASE_KEY) or first
+        targets = {i: mat for i in bases}
+    slot_of = {m: _slot_index(obj, m) for m in set(targets.values())}
+    remap = np.arange(max(len(obj.material_slots), int(index.max()) + 1), dtype=np.int32)
+    for i, mat in targets.items():
+        remap[i] = slot_of[mat]
+
+    if obj.mode == "EDIT":
         bm = bmesh.from_edit_mesh(obj.data)  # slot changes can rebuild it
         bm.faces.ensure_lookup_table()
-        for fi, mat in targets.items():
-            bm.faces[fi].material_index = index[mat]
+        for fi in faces.tolist():
+            f = bm.faces[fi]
+            f.material_index = int(remap[f.material_index])
         bmesh.update_edit_mesh(obj.data)
-        _drop_unused_decal_slots(obj)  # a decal moved onto every face of another one
-        s.is_decal = True
-        refit(img, objects=[obj])
-        obj.active_material_index = next(i for i, slot in enumerate(obj.material_slots)
-                                         if slot.material in targets.values())
+    else:
+        index[faces] = remap[index[faces]]
+        obj.data.polygons.foreach_set("material_index", index)
+        obj.data.update()
+    _drop_unused_decal_slots(obj)  # a decal moved onto every face of another one
+    for key, value in settings.items():
+        setattr(s, key, value)
+    s.is_decal = True
+    refit(img, objects=[obj])
+    obj.active_material_index = next(i for i, slot in enumerate(obj.material_slots)
+                                     if slot.material in targets.values())
+    return img
+
+
+# ---------------------------------------------------------------------------
+# Place Decal: Object Mode, click or drag a box on the part (#21, DECISIONS D-017)
+
+CLICK_IMAGE_MM = 20.0  # long side of an image decal placed with a click
+TURN_STEP = math.radians(15.0)
+_place_draw = {}  # what the running Place Decal draws: "rect" (region, pixels), "outline", "up"
+
+
+def _new_metrics(new):
+    """(width, height, cap height) of new's text ink in the default font, or None."""
+    if new.kind != "TEXT" or not new.text.strip():
+        return None
+    fid = _font_id("")
+    box, ref = _ink_box(fid, new.text), _ink_box(fid, "Hg")
+    if not box or not ref:
+        return None
+    return box[1] - box[0], max(box[3], ref[3]) - min(box[2], ref[2]), ref[3]
+
+
+def _click_size(new):
+    """(w, h) in mm of a decal placed with a click: text at new.letter_height, else 20 mm."""
+    margin = DecalSettings.bl_rna.properties["margin"].default
+    m = _new_metrics(new)
+    if m:
+        ink_w, ink_h, cap = m
+        h = new.letter_height * ink_h / cap
+        w = h * ink_w / ink_h
+        pad = margin * min(w, h) / (1 - 2 * margin)
+        return w + 2 * pad, h + 2 * pad
+    src = new.image if new.kind == "IMAGE" else None
+    if src and src.size[0] and src.size[1]:
+        a = src.size[0] / src.size[1]
+        return (CLICK_IMAGE_MM, CLICK_IMAGE_MM / a) if a >= 1 else (CLICK_IMAGE_MM * a,
+                                                                    CLICK_IMAGE_MM)
+    return CLICK_IMAGE_MM, CLICK_IMAGE_MM / 3
+
+
+def _fill_size(new, w, h):
+    """(w, h) in mm of new's content filling a w x h box, as Fill sizes it."""
+    margin = DecalSettings.bl_rna.properties["margin"].default
+    m = _new_metrics(new)
+    src = new.image if new.kind == "IMAGE" else None
+    if m:
+        cw, ch = m[0], m[1]
+    elif src and src.size[0] and src.size[1]:
+        cw, ch = src.size
+    else:
+        return w, h
+    pad = margin * min(w, h)
+    k = min((w - 2 * pad) / cw, (h - 2 * pad) / ch)
+    return (cw * k + 2 * pad, ch * k + 2 * pad) if k > 0 else (w, h)
+
+
+def _view_under(context, x, y):
+    """(area, region) of the 3D Viewport's main region under window pixel x, y, or None."""
+    def inside(r):
+        return r.x <= x < r.x + r.width and r.y <= y < r.y + r.height
+
+    for area in context.window.screen.areas:
+        if area.type != "VIEW_3D" or not inside(area):
+            continue
+        # The sidebar, toolbar and headers overlap the main region.
+        if any(r.type != "WINDOW" and r.width > 1 and r.height > 1 and inside(r)
+               for r in area.regions):
+            return None
+        for region in area.regions:
+            if (region.type == "WINDOW" and region.x <= x < region.x + region.width
+                    and region.y <= y < region.y + region.height):
+                return area, region
+    return None
+
+
+def placement_problem(obj, new):
+    """Why a decal can't be placed on obj, in one line, or None."""
+    if obj.type != "MESH":
+        return f"{obj.name} is a {obj.type.title()} object: decals go on meshes (convert it first)"
+    if obj.library or obj.data.library or obj.override_library:
+        return f"{obj.name} is linked from another file: make it local to add a decal"
+    if not obj.data.polygons:
+        return f"{obj.name} has no faces"
+    if new.mode == "LAYER":
+        uv_map = _free_layer_uv(obj)
+        if uv_map not in obj.data.uv_layers and len(obj.data.uv_layers) >= UV_MAP_LIMIT:
+            return (f"{obj.name} already has {UV_MAP_LIMIT} UV maps, Blender's limit: "
+                    "remove a decal or a UV map first")
+    return None
+
+
+def place_decal(context, p, new, letter_height=None):
+    """Put a new decal from new on the faces under placement p. Returns (image, notes)."""
+    obj = p.obj
+    depsgraph = context.evaluated_depsgraph_get()
+    seed = place.seed_face(obj, depsgraph, p.seed)
+    faces = place.pick_faces(obj, p, seed)
+    inv = obj.matrix_world.inverted_safe()
+    m3 = obj.matrix_world.to_3x3()
+    settings = {"placed": True, "place_center": inv @ p.center,
+                "place_normal": (m3.transposed() @ p.normal).normalized(),
+                "place_u": (m3.inverted_safe() @ p.u), "place_size": (p.width, p.height)}
+    if p.clicked and new.kind == "TEXT":
+        settings.update(size_mode="HEIGHT", letter_height=letter_height or new.letter_height)
+    _prepare_slots(obj)
+    img = new_decal(obj, new, faces, **settings)
+    notes = []
+    if not p.clicked and p.missed > 0.2 * (place.GRID ** 2 + 1):
+        notes.append("part of the box is off the part or over a hole, so the decal is cut off "
+                     "there")
+    s = img.decal_press
+    x0, y0, x1, y1 = s.canvas
+    hw, hh, tol = s.width_mm / 2, s.height_mm / 2, 0.02
+    past = x0 > tol - hw or x1 < hw - tol or y0 > tol - hh or y1 < hh - tol
+    if notes:
+        pass  # cut off for the reason above
+    elif p.steep > 0 or past:
+        notes.append(("it reaches past the surface facing its way (an edge, or a bend over 45°), "
+                     "so it's cut off there"))
+    if obj.data.users > 1:
+        notes.append(f"the mesh is shared by {obj.data.users} objects, so it shows on all")
+    if img.decal_press.off_faces:
+        notes.append("it landed off its faces: try again a little further onto the part")
+    return img, notes
+
+
+class DECALPRESS_OT_place(bpy.types.Operator):
+    """Place a new decal on a part without Edit Mode: click to place it at its letter height, \
+or drag a box over the part for its size"""
+    bl_idname = "decal_press.place"
+    bl_label = "Place Decal"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == "OBJECT" and context.window is not None
+
+    def invoke(self, context, event):
+        new = context.scene.decal_press_new
+        if new.kind == "IMAGE" and new.image is None:
+            self.report({"WARNING"}, "Pick or open an image first")
+            return {"CANCELLED"}
+        if new.kind == "TEXT" and not new.text.strip():
+            self.report({"WARNING"}, "Type the decal's text first")
+            return {"CANCELLED"}
+        self.turn = 0.0
+        self.start = None  # window pixel where the button went down
+        self.view = None  # (area, region) the box is drawn in
+        self.dragging = False
+        self.preview = None
+        self.areas = set()
+        self.mouse = (event.mouse_x, event.mouse_y)
+        # From the toolbar tool, the press that started it is this event.
+        self._from_tool = (event.type == "LEFTMOUSE" and event.value == "PRESS"
+                           and context.area is not None and context.area.type == "VIEW_3D"
+                           and context.region is not None and context.region.type == "WINDOW")
+        if self._from_tool:
+            self.view = _view_under(context, *self.mouse)
+            self.start = self.mouse if self.view else None
+        global _place_handles
+        _place_draw.clear()
+        _place_handles = (
+            bpy.types.SpaceView3D.draw_handler_add(_draw_place_px, (), "WINDOW", "POST_PIXEL"),
+            bpy.types.SpaceView3D.draw_handler_add(_draw_place_3d, (), "WINDOW", "POST_VIEW"))
+        context.window.cursor_modal_set("CROSSHAIR")
+        context.workspace.status_text_set(self._status)
+        context.window_manager.modal_handler_add(self)
+        self._update(context)
+        return {"RUNNING_MODAL"}
+
+    @staticmethod
+    def _status(header, context):
+        row = header.layout.row(align=True)
+        for icon, text in (("MOUSE_LMB", "Place"), ("MOUSE_LMB_DRAG", "Draw Box"),
+                           ("EVENT_R", "Rotate"), ("MOUSE_MMB_SCROLL", "Rotate (dragging)"),
+                           ("EVENT_CTRL", ""), ("MOUSE_MMB_SCROLL", "Letter Height"),
+                           ("EVENT_ESC", "Cancel")):
+            row.label(text=text, icon=icon)
+            if text:
+                row.separator(factor=2.0)
+
+    def _rect(self):
+        area, region = self.view
+        x0, y0 = self.start[0] - region.x, self.start[1] - region.y
+        x1, y1 = self.mouse[0] - region.x, self.mouse[1] - region.y
+        return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+
+    def _placement(self, context):
+        """The Placement for the box (dragging) or the cursor, or None."""
+        view = self.view if self.start else _view_under(context, *self.mouse)
+        if view is None:
+            return None, None
+        area, region = view
+        rv3d = region.data
+        scene, depsgraph = context.scene, context.evaluated_depsgraph_get()
+        new = scene.decal_press_new
+        if self.dragging:
+            return place.place(scene, depsgraph, region, rv3d, self._rect(), self.turn), view
+        x, y = (self.start or self.mouse)
+        x, y = x - region.x, y - region.y
+        return place.place(scene, depsgraph, region, rv3d, (x, y, x, y), self.turn,
+                           size=_click_size(new)), view
+
+    def _update(self, context):
+        p, view = self._placement(context)
+        self.preview = p
+        _place_draw.clear()
+        if view and self.dragging:
+            _place_draw["rect"] = (view[1].as_pointer(), self._rect())
+        new = context.scene.decal_press_new
+        text = "Place Decal: click a part, or drag a box over it"
+        if p is not None:
+            w, h = (p.width, p.height) if p.clicked else _fill_size(new, p.width, p.height)
+            shown = place.Placement(**{k: getattr(p, k) for k in place.Placement.__slots__})
+            shown.width, shown.height = w, h
+            try:
+                outline = place.footprint_outline(p.obj, context.evaluated_depsgraph_get(), shown)
+            except Exception:  # not a mesh, no faces: show the flat rectangle
+                outline = shown.corners() + shown.corners()[:1]
+            _place_draw["outline"] = outline
+            top = shown.center + shown.v * (h / 2)
+            _place_draw["up"] = [top, top + shown.v * min(w, h) * 0.25]
+            turn = round(math.degrees(self.turn)) % 360
+            size = (f"letters {new.letter_height:.1f} mm" if p.clicked and new.kind == "TEXT"
+                    else f"{w:.1f} x {h:.1f} mm")
+            text = f"Place Decal on {p.obj.name}: {size}" + (f", turned {turn}°" if turn else "")
+        for area in self.areas:
+            area.header_text_set(None)
+        self.areas = set()
+        if view:
+            view[0].header_text_set(text)
+            self.areas.add(view[0])
+        for area in context.window.screen.areas:
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
+
+    def _end(self, context):
+        global _place_handles
+        for h in _place_handles or ():
+            bpy.types.SpaceView3D.draw_handler_remove(h, "WINDOW")
+        _place_handles = None
+        _place_draw.clear()
+        for area in self.areas:
+            area.header_text_set(None)
+        context.window.cursor_modal_restore()
+        context.workspace.status_text_set(None)
+        for area in context.window.screen.areas:
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
+
+    def _finish(self, context):
+        self._update(context)
+        p = self.preview
+        new = context.scene.decal_press_new
+        if p is None:
+            self.report({"WARNING"}, "Nothing under the cursor: click or drag over a part")
+            self.start, self.dragging = None, False
+            return self._cancel(context) if self.from_tool else {"RUNNING_MODAL"}
+        problem = placement_problem(p.obj, new)
+        if problem:
+            self.report({"WARNING"}, problem)
+            self.start, self.dragging = None, False
+            return self._cancel(context) if self.from_tool else {"RUNNING_MODAL"}
+        self._end(context)
+        for o in context.selected_objects:
+            o.select_set(False)
+        p.obj.select_set(True)
+        context.view_layer.objects.active = p.obj
+        img, notes = place_decal(context, p, new)
+        msg = f"Placed {img.name} on {p.obj.name}"
+        self.report({"WARNING"} if notes else {"INFO"},
+                    msg + (": " + "; ".join(notes) if notes else ""))
+        return {"FINISHED"}
+
+    def _cancel(self, context):
+        self._end(context)
+        return {"CANCELLED"}
+
+    @property
+    def from_tool(self):
+        return bool(getattr(self, "_from_tool", False))
+
+    def modal(self, context, event):
+        t, value = event.type, event.value
+        if t in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
+            self.mouse = (event.mouse_x, event.mouse_y)
+            if self.start and not self.dragging:
+                limit = context.preferences.inputs.drag_threshold_mouse
+                if max(abs(self.mouse[0] - self.start[0]),
+                       abs(self.mouse[1] - self.start[1])) > limit:
+                    self.dragging = True
+            self._update(context)
+            return {"RUNNING_MODAL"}
+        if t in {"ESC", "RIGHTMOUSE"} and value == "PRESS":
+            return self._cancel(context)
+        if t == "LEFTMOUSE" and value == "PRESS":
+            self.mouse = (event.mouse_x, event.mouse_y)
+            self.view = _view_under(context, *self.mouse)
+            if self.view is None:  # a click elsewhere in the window ends it
+                self._end(context)
+                self.report({"INFO"}, "Place Decal cancelled")
+                return {"CANCELLED", "PASS_THROUGH"}
+            self.start, self.dragging = self.mouse, False
+            return {"RUNNING_MODAL"}
+        if t == "LEFTMOUSE" and value == "RELEASE" and self.start:
+            self.mouse = (event.mouse_x, event.mouse_y)
+            return self._finish(context)
+        if t in {"RET", "NUMPAD_ENTER"} and value == "PRESS":
+            if not self.start:
+                self.view = _view_under(context, *self.mouse)
+                self.start = self.mouse if self.view else None
+            return self._finish(context)
+        if t == "R" and value == "PRESS":
+            self.turn += -TURN_STEP if event.shift else TURN_STEP
+            self._update(context)
+            return {"RUNNING_MODAL"}
+        if t in {"WHEELUPMOUSE", "WHEELDOWNMOUSE"}:
+            step = 1 if t == "WHEELUPMOUSE" else -1
+            if self.dragging:
+                self.turn += step * TURN_STEP
+            elif event.ctrl:
+                new = context.scene.decal_press_new
+                new.letter_height = max(0.5, round(new.letter_height + 0.5 * step, 1))
+            else:
+                return {"PASS_THROUGH"}  # zoom
+            self._update(context)
+            return {"RUNNING_MODAL"}
+        if t in {"NUMPAD_PLUS", "NUMPAD_MINUS", "EQUAL", "MINUS"} and value == "PRESS":
+            new = context.scene.decal_press_new
+            step = 1 if t in {"NUMPAD_PLUS", "EQUAL"} else -1
+            new.letter_height = max(0.5, round(new.letter_height + 0.5 * step, 1))
+            self._update(context)
+            return {"RUNNING_MODAL"}
+        if (t in {"MIDDLEMOUSE", "TRACKPADPAN", "TRACKPADZOOM", "MOUSEROTATE", "MOUSESMARTZOOM"}
+                or t.startswith("NDOF") or t.startswith("NUMPAD_")):
+            return {"PASS_THROUGH"}  # navigate while placing
+        return {"RUNNING_MODAL"}
+
+
+_place_handles = None
+
+
+def _place_shader():
+    return gpu.shader.from_builtin("POLYLINE_UNIFORM_COLOR")
+
+
+def _draw_place_3d():
+    outline = _place_draw.get("outline")
+    if not outline:
+        return
+    shader = _place_shader()
+    vp = gpu.state.viewport_get()
+    gpu.state.blend_set("ALPHA")
+    gpu.state.depth_test_set("NONE")
+    shader.bind()
+    shader.uniform_float("viewportSize", (vp[2], vp[3]))
+    for width, color in ((4.0, (0.0, 0.0, 0.0, 0.6)), (2.0, (1.0, 0.55, 0.1, 1.0))):
+        shader.uniform_float("lineWidth", width)
+        shader.uniform_float("color", color)
+        batch_for_shader(shader, "LINE_STRIP", {"pos": outline}).draw(shader)
+        up = _place_draw.get("up")
+        if up:
+            batch_for_shader(shader, "LINES", {"pos": up}).draw(shader)
+    gpu.state.blend_set("NONE")
+
+
+def _draw_place_px():
+    rect = _place_draw.get("rect")
+    region = bpy.context.region
+    if not rect or region is None or region.as_pointer() != rect[0]:
+        return
+    x0, y0, x1, y1 = rect[1]
+    # Dashed, like Blender's own box tools.
+    pts = []
+    for (ax, ay), (bx, by) in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)),
+                               ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        n = max(1, int(math.hypot(bx - ax, by - ay) / 6))
+        for i in range(0, n, 2):
+            t0, t1 = i / n, min(1.0, (i + 1) / n)
+            pts += [(ax + (bx - ax) * t0, ay + (by - ay) * t0, 0),
+                    (ax + (bx - ax) * t1, ay + (by - ay) * t1, 0)]
+    shader = _place_shader()
+    gpu.state.blend_set("ALPHA")
+    shader.bind()
+    shader.uniform_float("viewportSize", (region.width, region.height))
+    for width, color in ((3.0, (0.0, 0.0, 0.0, 0.5)), (1.0, (1.0, 1.0, 1.0, 1.0))):
+        shader.uniform_float("lineWidth", width)
+        shader.uniform_float("color", color)
+        batch_for_shader(shader, "LINES", {"pos": pts}).draw(shader)
+    gpu.state.blend_set("NONE")
+
+
+class DECALPRESS_TL_place(bpy.types.WorkSpaceTool):
+    bl_space_type = "VIEW_3D"
+    bl_context_mode = "OBJECT"
+    bl_idname = "decal_press.place_tool"
+    bl_label = "Place Decal"
+    bl_description = ("Click on a part to place a decal at its letter height, "
+                      "or drag a box over the part for its size")
+    bl_icon = "ops.gpencil.primitive_box"
+    bl_widget = None
+    bl_keymap = (("decal_press.place", {"type": "LEFTMOUSE", "value": "PRESS"},
+                  {"properties": []}),)
+
+    def draw_settings(context, layout, tool):
+        new = context.scene.decal_press_new
+        layout.prop(new, "kind", expand=True)
+        if new.kind == "TEXT":
+            layout.prop(new, "text", text="")
+            layout.prop(new, "letter_height")
+        else:
+            layout.template_ID(new, "image", open="image.open")
 
 
 class _DecalOperator:
@@ -1678,11 +2153,23 @@ class DECALPRESS_OT_refit(_DecalOperator, bpy.types.Operator):
     """Find the decal's place on its faces again, after editing them"""
     bl_idname = "decal_press.refit"
     bl_label = "Refit"
+    release: BoolProperty(options={"SKIP_SAVE"})
+
+    @classmethod
+    def description(cls, context, properties):
+        if properties.release:
+            return ("Forget where the decal was placed and fit it into its faces' clear area, "
+                    "like a decal added to selected faces")
+        return None
 
     def execute(self, context):
         img = self.decal(context)
         if img is None:
             return {"CANCELLED"}
+        if self.release:
+            s = img.decal_press
+            s.placed = False
+            s.offset, s.angle, s.scale = (0.0, 0.0), 0.0, 1.0
         refit(img)
         return {"FINISHED"}
 
@@ -1921,6 +2408,7 @@ def _on_load(*_):
     _coverage.clear()
     _batches.clear()
     _drawn.clear()
+    _drawn_at.clear()
     _hashes.clear()
     unmatched.clear()
     _adopt_seen.clear()
@@ -1943,7 +2431,9 @@ def _on_undo(*_):
     """Undo brings back a decal's settings but not its pixels: redraw what changed."""
     for img in bpy.data.images:
         s = img.decal_press
-        if s.is_decal and _drawn.get(img.session_uid, _drawn_with(s)) != _drawn_with(s):
+        uid = img.session_uid
+        if s.is_decal and (_drawn.get(uid, _drawn_with(s)) != _drawn_with(s)
+                           or _drawn_at.get(uid, img.as_pointer()) != img.as_pointer()):
             update_decal(img)
     _batches.clear()
 
@@ -2007,10 +2497,16 @@ def _draw_decal(layout, img, on_face=False):
         col.prop(s, "background_color")
 
     col.separator()
-    col.prop(s, "fit")
     row = col.row(align=True)
-    row.operator(DECALPRESS_OT_rotate.bl_idname, icon="FILE_REFRESH").image = img.name
-    row.operator(DECALPRESS_OT_refit.bl_idname, icon="UV").image = img.name
+    if s.placed:
+        row.operator(DECALPRESS_OT_rotate.bl_idname, icon="FILE_REFRESH").image = img.name
+        op = row.operator(DECALPRESS_OT_refit.bl_idname, text="Fit to Faces", icon="UV")
+        op.image, op.release = img.name, True
+    else:
+        col.prop(s, "fit")
+        row = col.row(align=True)
+        row.operator(DECALPRESS_OT_rotate.bl_idname, icon="FILE_REFRESH").image = img.name
+        row.operator(DECALPRESS_OT_refit.bl_idname, icon="UV").image = img.name
     col.separator()
     if s.kind == "TEXT":
         col.row().prop(s, "size_mode", expand=True)
@@ -2080,18 +2576,25 @@ class _DecalPanel:
             layout.label(text=f"{len(missing)} decal(s) from the 3MF file not found: "
                               "they stay plain textures", icon="INFO")
 
-        if context.mode != "EDIT_MESH":
-            layout.label(text="Select faces in Edit Mode to add a decal", icon="INFO")
+        editing = context.mode == "EDIT_MESH"
+        if not editing and context.mode != "OBJECT":
             return
         new = context.scene.decal_press_new
         col = layout.column()
-        col.label(text="New Decal on Selected Faces")
+        col.label(text="New Decal on Selected Faces" if editing else "New Decal")
         col.row().prop(new, "kind", expand=True)
         if new.kind == "TEXT":
             col.prop(new, "text", text="")
         else:
             col.template_ID(new, "image", open="image.open")
-        col.operator(DECALPRESS_OT_add.bl_idname, icon="ADD")
+        if editing:
+            col.operator(DECALPRESS_OT_add.bl_idname, icon="ADD")
+        else:
+            if new.kind == "TEXT":
+                col.prop(new, "letter_height", text="Letter Height (click)")
+            col.operator(DECALPRESS_OT_place.bl_idname, icon="RESTRICT_SELECT_OFF")
+            col.label(text="Click a part, or drag a box over it", icon="MOUSE_LMB_DRAG")
+            col.label(text="Or select faces in Edit Mode", icon="EDITMODE_HLT")
         header, body = layout.panel("decal_press_advanced", default_closed=True)
         header.label(text="Advanced")
         if body:
@@ -2180,6 +2683,7 @@ def _register_panels():
 
 
 classes = (DecalSettings, NewDecalSettings, DecalPreferences, DECALPRESS_OT_add,
+           DECALPRESS_OT_place,
            DECALPRESS_OT_rotate, DECALPRESS_OT_select, DECALPRESS_OT_refit,
            DECALPRESS_OT_remove, DECALPRESS_OT_flatten, DECALPRESS_PT_export_hint)
 
@@ -2194,6 +2698,10 @@ def register():
         name="Decals", default=True,
         description="Show Decal Press decals in Solid shading, as they will print")
     _register_panels()
+    try:
+        bpy.utils.register_tool(DECALPRESS_TL_place, after={"builtin.measure"}, separator=True)
+    except Exception as e:  # no tool system (some background runs)
+        print("Decal Press: Place Decal tool not registered:", e)
     bpy.types.VIEW3D_PT_overlay_object.append(_draw_overlay_toggle)
     _draw_handle = bpy.types.SpaceView3D.draw_handler_add(_draw_solid, (), "WINDOW", "POST_VIEW")
     bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
@@ -2214,6 +2722,10 @@ def unregister():
         bpy.types.SpaceView3D.draw_handler_remove(_draw_handle, "WINDOW")
         _draw_handle = None
     bpy.types.VIEW3D_PT_overlay_object.remove(_draw_overlay_toggle)
+    try:
+        bpy.utils.unregister_tool(DECALPRESS_TL_place)
+    except Exception:
+        pass
     _free_gpu()
     for cls in PANELS:
         if cls.is_registered:
