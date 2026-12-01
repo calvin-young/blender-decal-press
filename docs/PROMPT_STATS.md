@@ -17,7 +17,7 @@ summaries only, never prompt text.
 
 | Bugs found | UI tweaks | New features | Direction | Total |
 |---|---|---|---|---|
-| 3 | 7 | 10 | 9 | 29 |
+| 3 | 8 | 11 | 9 | 31 |
 
 ## Sessions
 
@@ -28,6 +28,7 @@ summaries only, never prompt text.
 | 2026-11-30 | Claude Code (workstation), Opus 5.5 | 2 (relayed by an orchestrating session) | 2 | 3MF round-trip proposal (#20), then 0.6.0: editable decals after a 3MF import |
 | 2026-11-30/12-01 | Claude Code (workstation), Opus 5.5 | 2 (relayed by an orchestrating session) | 3 | 0.7.0: Flatten in the 3MF exporter (fork.20) and as a button, compatibility notes, Object Mode placement investigated (#21) |
 | 2026-12-01 | Claude Code (workstation), Opus 5.5 | 1 (relayed by an orchestrating session) | 2 | Place Decal in Object Mode (#21): click or drag a box, toolbar tool, scenario tests |
+| 2026-12-01 | Claude Code (workstation), Opus 5.5 | 1 (relayed by an orchestrating session) | 2 | Notes reworded (compatibility first), OBJ and STL characterized, OBJ/STL dialog notes (unreleased) |
 
 ## Steering
 
@@ -36,6 +37,8 @@ feature, direction).
 
 - 2026-12-01 [scope][feature]: build the Object Mode placer, tried on a variety of scenarios, with the most intuitive interface.
 - 2026-12-01 [scope][ui]: drag a box, like Alt+B, to set the label's rough bounds.
+- 2026-12-01 [scope][feature]: OBJ can't be changed, so characterize Blender's OBJ exporter and recommend flattening before OBJ export.
+- 2026-12-01 [correct][ui]: the reminder text should say first that flattening is for compatibility with other programs.
 - 2026-12-01 [scope][feature]: can decals be applied without going into Edit Mode? (investigate, don't build yet)
 - 2026-12-01 [decide][direction]: flatten primarily in the 3MF exporter, with the Decal Press button as an option.
 - 2026-11-30 [scope][ui]: notes in the docs and UI that decals need flattening for programs like Netfabb, with recommendations.

@@ -7,6 +7,7 @@ Newest first within each section.
 
 | ID | Requirement (date) | Status |
 | --- | --- | --- |
+| R-014 | "Flatten by default is OK, as long as you can set your own local default in the preferences"; "the reminder text should emphasize it's for compatibility with other programs"; "some folks will export as OBJ, and since we can't alter that exporter, we need to characterize it and recommend flattening before exporting OBJ too" (2026-12-01) | Unreleased: blender-3mf-io fork.21 (preference), reworded notes, D-018 |
 | R-013 | "Build the Object Mode placer. Try a variety of scenarios and build the most intuitive interface you can"; draw a box, like Alt+B, for the label's rough bounds (2026-12-01) | Unreleased: D-017, #21 |
 | R-012 | "Flatten should be done primarily in the exporter, but can also be an option in Decal Press"; can decals be applied without Edit Mode? (2026-12-01) | 0.7.0 with blender-3mf-io fork.20: D-016; Object Mode placement: #21 |
 | R-011 | Notes in the docs and UI that decals need flattening to show and print properly in programs like Netfabb, with recommendations from the compatibility results (2026-11-30) | 0.7.0: docs/COMPATIBILITY.md, README, panel and export-dialog notes |
@@ -22,6 +23,22 @@ Newest first within each section.
 | R-001 | Select faces in Edit Mode, type text, get an image sized to the face height (width when too long) that redraws as the text changes and survives saves and 3MF export (2026-11-09) | 0.1.0 |
 
 ## Decisions
+
+### D-018: OBJ and STL get notes, not a workaround (unreleased)
+Blender's OBJ and STL exporters are built in and can't be changed (owner, 2026-12-01: "we can't
+alter that exporter, we need to characterize it and recommend flattening"). Tests on 5.2.3
+([COMPATIBILITY.md](COMPATIBILITY.md#obj-and-stl)): OBJ writes a `map_Kd` only for an image linked
+straight into Base Color that is a file on disk, and only the active UV map, so layered decals are
+lost and Decal Press's packed images never reach the .mtl; STL has no color. The recommendation is
+Flatten Decals, then Unpack Resources, then export.
+
+The OBJ and STL dialogs get a note through the same panel as the 3MF dialog: a `FILE_BROWSER` /
+`TOOL_PROPS` panel that polls the file browser's `active_operator` (`WM_OT_obj_export`,
+`WM_OT_stl_export`). Those exporters are C++ operators whose `draw` can't be appended to from
+Python, but a panel in the dialog's sidebar shows under their options all the same, and nothing of
+theirs is touched. Flatten Decals doesn't unpack the image by itself: that writes files next to the
+.blend, which the user should choose. Considered and left for later: a one-click "flatten and unpack"
+for OBJ.
 
 ### D-017: Place Decal: click, or drag a box, in Object Mode (Unreleased)
 The owner asked for placement without Edit Mode and suggested dragging a box like Alt+B (#21).

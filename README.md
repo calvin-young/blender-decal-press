@@ -82,6 +82,17 @@ Flattened, it's an ordinary texture. Results from our tests (details and dates i
 | Rhino 8 | one layer | plain textures shown |
 | OrcaSlicer, PrusaSlicer | untested | untested |
 
+Blender's own OBJ and STL exporters (Blender 5.2, tested by re-importing into Blender):
+
+| Format | Decals as they are | After *Flatten Decals* |
+|---|---|---|
+| OBJ | lost: decal faces get the plain base color | shown, once the image is unpacked to a file |
+| STL | no color at all | no color at all |
+
+For OBJ, click *Flatten Decals*, then *File → External Data → Unpack Resources*, and export with
+*Path Mode: Copy*; undo brings the decals back. The OBJ exporter only writes images that are files
+and only reads an image linked straight into Base Color.
+
 Use *Keep Layers* only to edit the decals again after importing the file into Blender, or for
 files whose label layers are swapped later in Magics. Nothing exported by Decal Press has been
 printed yet; layered files print on the Jet Fusion 580 when sent through the printer's API (a

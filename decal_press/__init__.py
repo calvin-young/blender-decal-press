@@ -2220,8 +2220,9 @@ def layered_parts(objects):
 
 class DECALPRESS_OT_flatten(bpy.types.Operator):
     """Bake the decals of the selected objects into one texture, UV map and material per part, \
-in the scene. The 3MF exporter does this by itself (Layered Textures: Flatten); use this for \
-other formats or to check the result. Undo brings the decals back"""
+in the scene, for other programs. The 3MF exporter does this by itself (Layered Textures: \
+Flatten); use this before exporting OBJ (then unpack the image) or to check the result. Undo brings \
+the decals back"""
     bl_idname = "decal_press.flatten"
     bl_label = "Flatten Decals"
     bl_options = {"REGISTER", "UNDO"}
@@ -2565,7 +2566,9 @@ class _DecalPanel:
                 layout.label(text="Modifiers move the surface under the decals: "
                                   "apply them for exact placement", icon="INFO")
             if layered_parts([obj]):
-                layout.label(text="3MF export flattens decals for other programs", icon="INFO")
+                col = layout.column(align=True)
+                col.label(text="For other programs, 3MF export flattens decals", icon="INFO")
+                col.label(text="OBJ: Flatten Decals and unpack images first", icon="BLANK1")
             layout.operator(DECALPRESS_OT_flatten.bl_idname, icon="TEXTURE")
         flat = flattened_on_export.get(obj.session_uid)
         if flat and not decals:
@@ -2623,43 +2626,80 @@ class DECALPRESS_PT_sidebar(_DecalPanel, bpy.types.Panel):
     bl_category = "Decal"
 
 
+# The exporters whose file dialog gets a note: operator idname -> its "selection only" property.
+EXPORTERS = {"EXPORT_MESH_OT_threemf": "use_selection", "WM_OT_obj_export": "export_selected_objects",
+             "WM_OT_stl_export": "export_selected_objects"}
+
+
+def _unsaved_images(objects):
+    """Images in the objects' materials that only live in the .blend (packed or never saved)."""
+    out = set()
+    for obj in objects:
+        for slot in getattr(obj, "material_slots", ()):
+            tree = slot.material.node_tree if slot.material else None
+            for n in tree.nodes if tree else ():
+                if n.type == "TEX_IMAGE" and n.image and (n.image.packed_file or not n.image.filepath):
+                    out.add(n.image)
+    return out
+
+
 class DECALPRESS_PT_export_hint(bpy.types.Panel):
-    """A note in blender-3mf-io's export dialog when parts still have decal layers"""
+    """A note in the 3MF, OBJ and STL export dialogs about what happens to decals"""
     bl_space_type = "FILE_BROWSER"
     bl_region_type = "TOOL_PROPS"
     bl_label = "Decal Press"
     bl_options = {"HIDE_HEADER"}
 
     @staticmethod
-    def _parts(context):
-        space = context.space_data
-        op = getattr(space, "active_operator", None)
-        if op is None or op.bl_idname != "EXPORT_MESH_OT_threemf":
-            return []
-        selected = getattr(op, "use_selection", False)
-        return layered_parts(context.selected_objects if selected else context.scene.objects)
+    def _objects(context):
+        """(exporter idname, the mesh objects it will write), or (None, [])."""
+        op = getattr(context.space_data, "active_operator", None)
+        if op is None or op.bl_idname not in EXPORTERS:
+            return None, []
+        selected = getattr(op, EXPORTERS[op.bl_idname], False)
+        objects = context.selected_objects if selected else context.scene.objects
+        return op.bl_idname, [o for o in objects if o.type == "MESH"]
+
+    @classmethod
+    def _lines(cls, context):
+        """The note's lines; empty when there's nothing to say."""
+        kind, objects = cls._objects(context)
+        if kind == "EXPORT_MESH_OT_threemf":
+            n = len(layered_parts(objects))
+            if not n:
+                return []
+            parts = f"{n} part{'s' if n > 1 else ''}"
+            mode = getattr(context.space_data.active_operator, "layered_textures", None)
+            # Short lines: the dialog's sidebar is narrow.
+            if mode == "FLATTEN":
+                return ["For other programs, decals", f"on {parts} are flattened",
+                        "Keep Layers to edit in Blender"]
+            if mode == "KEEP":
+                return [f"Decal layers on {parts},", "for Blender and Magics",
+                        "Flatten for other programs"]
+            return [f"Decal layers on {parts}",  # a 3MF add-on without the option
+                    "For other programs, Flatten", "Decals first (undo restores)"]
+        n = len([o for o in objects if object_decals(o)])
+        parts = f"{n} part{'s' if n > 1 else ''}"
+        if kind == "WM_OT_stl_export":
+            return ["STL has no color: decals", f"on {parts} are lost"] if n else []
+        if kind == "WM_OT_obj_export":
+            if n:
+                return [f"OBJ loses decals on {parts}", "Flatten Decals, then unpack",
+                        "images (File > External Data)"]
+            if _unsaved_images(objects):
+                return ["OBJ writes only saved images:", "File > External Data >",
+                        "Unpack Resources"]
+        return []
 
     @classmethod
     def poll(cls, context):
-        return bool(cls._parts(context))
+        return bool(cls._lines(context))
 
     def draw(self, context):
-        n = len(self._parts(context))
-        op = context.space_data.active_operator
-        mode = getattr(op, "layered_textures", None)
         col = self.layout.column(align=True)
-        parts = f"{n} part{'s' if n > 1 else ''}"
-        if mode == "FLATTEN":
-            col.label(text=f"Decals flattened on {parts}", icon="INFO")
-            col.label(text="Keep Layers: editable after import")
-        elif mode == "KEEP":
-            col.label(text=f"Decal layers on {parts}", icon="INFO")
-            col.label(text="Netfabb, SmartStream show one layer:")
-            col.label(text="Flatten for those")
-        else:  # a 3MF add-on without the option
-            col.label(text=f"Decal layers on {parts}", icon="INFO")
-            col.label(text="Netfabb, SmartStream show one layer:")
-            col.label(text="Flatten Decals first (undo restores)")
+        for i, line in enumerate(self._lines(context)):
+            col.label(text=line, icon="INFO" if i == 0 else "BLANK1")
 
 
 PANELS = (DECALPRESS_PT_material, DECALPRESS_PT_material_cycles, DECALPRESS_PT_sidebar)

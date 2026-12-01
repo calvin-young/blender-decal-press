@@ -20,6 +20,15 @@ release.
 - The panel shows *New Decal* in Object Mode too, with *Letter Height* for clicks.
 - Fixed: after undoing the creation of a decal and redoing it, the decal showed as a solid black
   image until edited.
+- Notes say first what Flatten is for: compatibility with other programs. The panel: "For other
+  programs, 3MF export flattens decals" and "OBJ: Flatten Decals and unpack images first". The 3MF
+  export dialog's note is shorter, fits the sidebar, and says Keep Layers is for editing in
+  Blender again and for Magics.
+- The OBJ and STL export dialogs get a note too: OBJ loses decals unless they're flattened and
+  the image unpacked to a file; STL has no color.
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#obj-and-stl) and the README: what Blender 5.2's
+  OBJ and STL exporters write for decals (OBJ needs Flatten Decals and an unpacked image; STL
+  carries no color).
 
 ## 0.7.0 (2026-12-01)
 

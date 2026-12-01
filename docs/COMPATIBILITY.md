@@ -1,7 +1,8 @@
 # Opening decal files in other programs
 
 What other programs show of a part with Decal Press decals, exported as a 3MF with
-[blender-3mf-io](https://github.com/calvin-young/blender-3mf-io). The short version is in the
+[blender-3mf-io](https://github.com/calvin-young/blender-3mf-io), and what Blender's own OBJ and
+STL exporters write ([below](#obj-and-stl)). The short version is in the
 [README](../README.md#opening-in-other-programs). Everything here is what a program shows on
 screen; nothing exported by Decal Press has been printed yet (issue #10).
 
@@ -37,6 +38,43 @@ Both MiniMagics and SmartStream repeat a texture outside its image whatever the 
 says. Decal Press keeps every texture coordinate inside its image (0.5.2, DECISIONS D-014), and a
 flattened image's coordinates are inside it too.
 
+## OBJ and STL
+
+Blender 5.2.3's built-in exporters (*File → Export → Wavefront (.obj)* and *STL*), which Decal
+Press can't change. Tested on 2026-12-01 with synthetic parts (a text, an image and a Replace
+decal on a colored cube; a text decal over a texture; a Replace decal alone), each exported as it
+is and after **Flatten Decals**, with every *Path Mode*; the .mtl read by hand and the files
+imported back into Blender. No other program has opened these files yet.
+
+**OBJ** writes one texture (`map_Kd`) per material, and only when two things hold:
+
+- an Image Texture node is linked **straight** into the Principled BSDF's Base Color. A layered
+  decal's material blends through a Mix node, so it gets no texture at all: its faces come out
+  in the plain base color (`Kd`), and on a textured part they lose the base texture too;
+- the image is a **file on disk**. Decal Press's images (decals and flattened images alike) live
+  only in the .blend, packed or never saved, so the .mtl gets no `map_Kd` for them in any Path
+  Mode (Auto, Copy, Absolute), not even for a Replace decal, and the exporter doesn't warn.
+
+It also writes only the active UV map, so each decal's own UV map (`UVMap Layer 1`, ...) is
+dropped. Flatten Decals makes its `Flattened` UV map the active one, which is what OBJ needs.
+
+What works: **Flatten Decals**, then *File → External Data → Unpack Resources* (or *Image → Save
+As* in the Image Editor), then export with *Path Mode: Copy* so the image lands next to the .obj.
+The re-imported OBJ rendered the same as the decal layers in Blender (Cycles, mean difference
+under 0.4/255, front, top and side). Unpacked flattened images are named `<part> Flattened.png`;
+Blender reads the space in the name, other OBJ readers are untested.
+
+| Exported as OBJ | Decal faces after re-import into Blender |
+|---|---|
+| Layered decals, as they are | plain base color, no texture |
+| Replace decal, as it is | plain gray: no texture written |
+| Flatten Decals, image still packed | the whole part plain gray: no texture written |
+| Flatten Decals, then Unpack Resources | the flattened texture, renders like the layers |
+
+**STL** has no color at all: Blender's binary STL leaves every triangle's attribute bytes at 0,
+there's no color option, and a re-import brings back geometry only (no material, UV map or color
+attribute). Decals, layered or flattened, are lost.
+
 ## Recommendations
 
 - **Default: Flatten** (leave the export dialog as it is). Right for SmartStream, Netfabb, Rhino,
@@ -46,10 +84,13 @@ flattened image's coordinates are inside it too.
   layered decals correctly.
 - Don't pass a layered file through Netfabb on its way to the printer: its export turns
   transparent labels black.
-- **Flatten Decals** (the panel button) bakes the decals in the scene itself: for formats other
-  than 3MF (OBJ, GLB), or to look at the result. Undo brings the decals back.
-- The Decal Press panel says when an object has decal layers, and blender-3mf-io's export dialog
-  shows a note from Decal Press with what will happen to them.
+- **OBJ:** Flatten Decals and unpack the image first (see [above](#obj-and-stl)); without that
+  the decals don't reach the file. Undo brings the decals back afterwards.
+- **STL** carries no color: use 3MF (or OBJ, as above) for anything with decals.
+- **Flatten Decals** (the panel button) bakes the decals in the scene itself: for OBJ and other
+  formats, or to look at the result. Undo brings the decals back.
+- The Decal Press panel says when an object has decal layers. The 3MF, OBJ and STL export dialogs
+  show a note from Decal Press with what will happen to them.
 
 ## How the flattened image is made
 
