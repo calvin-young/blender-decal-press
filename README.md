@@ -7,6 +7,9 @@ printing (e.g. HP MJF 580): legible labels and logos with no embossing or engrav
 
 ## Features
 
+- **Place in Object Mode:** click on a part to put a label there at its letter height, or drag a
+  box over the part for its size, with a live outline on the surface. No face selection needed;
+  the faces under the label are picked for you. Selecting faces in Edit Mode still works.
 - **Text decals** that redraw as you type, sized to fill the faces or to a **letter height** in
   mm. Always sharp at print resolution, on a 2 mm face or a 200 mm one, with a warning for letters
   under 2 mm. Bundled Nunito ExtraBold font, or any TTF/OTF.
@@ -38,16 +41,24 @@ Blender: *Edit → Preferences → Get Extensions → ⌄ → Install from Disk*
 
 ## Use
 
-1. In Edit Mode, select the faces for the decal.
-2. *Properties → Material* tab → **Decal Press** panel (right under the material slots) → *New
-   Decal on Selected Faces*: pick **Text** and type, or **Image** and pick or open one, then
-   **Add Decal**.
+1. *Properties → Material* tab → **Decal Press** panel (right under the material slots) → *New
+   Decal*: pick **Text** and type, or **Image** and pick or open one.
+2. Put it on the part, in either mode:
+   - **Object Mode:** **Place Decal** (or the *Place Decal* tool in the 3D Viewport's toolbar),
+     then click on the part for a label at *Letter Height*, or drag a box over the part for the
+     label's size. An orange outline shows where it lands; a tick marks its top. **R** turns it
+     by 15° (Shift+R back), the wheel turns it while dragging, Ctrl+Wheel changes the letter
+     height, Enter places it at the cursor, Esc or right-click cancels. The label reads upright as
+     you see it, snapped to the part's straight sides; it goes on the faces under it that face the
+     same way (up to 45°), and stops at sharper edges, holes and the part's border. One undo step.
+   - **Edit Mode:** select the faces, then **Add Decal**. The decal fits into them.
 3. The panel lists the object's decals: edit text, color, font and margin; for images, **Remove
    Color**. Changes redraw in place. The arrow button selects a decal's faces.
 4. Place it: **Fit** (*Clear Area*, or *Whole Selection* to fill the rectangle around the faces),
    **Other Side** to run it along the faces' other side, **Size** (*Fill* with a Scale, or *Letter
    Height* in mm), then **Offset** (mm) and **Rotation**. **Refit** after editing the geometry;
-   **×** removes the decal.
+   **×** removes the decal. A placed decal keeps its spot and has **Fit to Faces** instead of
+   *Fit*, to fit it into its faces like an Edit Mode decal.
 
 Export with *File → Export → 3D Manufacturing Format (.3mf)* from blender-3mf-io. Leave
 *Layered Textures* on *Flatten* unless the file goes back into Blender for editing, or to a

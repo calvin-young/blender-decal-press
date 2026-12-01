@@ -7,6 +7,7 @@ Newest first within each section.
 
 | ID | Requirement (date) | Status |
 | --- | --- | --- |
+| R-013 | "Build the Object Mode placer. Try a variety of scenarios and build the most intuitive interface you can"; draw a box, like Alt+B, for the label's rough bounds (2026-12-01) | Unreleased: D-017, #21 |
 | R-012 | "Flatten should be done primarily in the exporter, but can also be an option in Decal Press"; can decals be applied without Edit Mode? (2026-12-01) | 0.7.0 with blender-3mf-io fork.20: D-016; Object Mode placement: #21 |
 | R-011 | Notes in the docs and UI that decals need flattening to show and print properly in programs like Netfabb, with recommendations from the compatibility results (2026-11-30) | 0.7.0: docs/COMPATIBILITY.md, README, panel and export-dialog notes |
 | R-010 | Answers on the vision (2026-11-23): the order of Flatten and Placement is ours to choose; sharp text always comes first; Dual Tone is a real target (5600 now, 1200 in about a year); the 580 and Dual Tone resolve the same, from a 600 dpi printhead with bleed to about the PA 12 grain; smallest text about 2 mm; build orientation doesn't change color | 0.5.0: D-009 |
@@ -21,6 +22,60 @@ Newest first within each section.
 | R-001 | Select faces in Edit Mode, type text, get an image sized to the face height (width when too long) that redraws as the text changes and survives saves and 3MF export (2026-11-09) | 0.1.0 |
 
 ## Decisions
+
+### D-017: Place Decal: click, or drag a box, in Object Mode (Unreleased)
+The owner asked for placement without Edit Mode and suggested dragging a box like Alt+B (#21).
+- **The interaction:** a modal operator. A click places a label at *Letter Height* (images 20 mm
+  on the long side); a drag sets the label's box (text fills it, as *Fill* does). Hovering shows
+  the label's outline at the cursor, dragging shows the dashed screen box and the label's outline
+  laid on the surface (each outline point cast back onto the part along the normal), with a tick
+  on its top edge. R / Shift+R turn by 15°, the wheel turns while dragging, Ctrl+Wheel or +/-
+  change the letter height, Enter places, Esc or right-click cancels, the plain wheel and middle
+  mouse still navigate. Header and status bar say what each key does, as Blender's own modal tools
+  do. One placement per run, so one undo step; the toolbar tool runs it on every click.
+- **Reachable two ways:** **Place Decal** in the panel (waits for a click in any 3D Viewport,
+  like an eyedropper; a click elsewhere ends it) and a **Place Decal** tool in the Object Mode
+  toolbar (icon: Grease Pencil's box), whose header shows the text and letter height. F3 finds
+  the operator. No menu entry: neither the Object nor the Add menu is about materials.
+- **The surface:** 1 ray for a click, the centre plus 7 x 7 for a box (`scene.ray_cast`, so
+  modifiers and occluding objects count). The object is the one under the hit nearest the box's
+  centre. Its hits are grouped by normal (within 60° of the normal most hits share, preferring
+  the centre): a box over an edge takes the side it covers most, and the mean of the group is the
+  decal's normal. 45° as the grouping angle was tried first: a cylinder's outermost ray column sat
+  at 43°, so the group lost one side and the normal tipped 7°.
+- **The frame:** u is the view's right laid on the surface, so the label reads left to right and
+  upright as the user sees it; it snaps to the world-aligned axis or one of the object's axes
+  within 10°, so a slightly turned view still gives a straight label. The alternative, the faces'
+  own frame (D-007), puts the label at angles the user didn't draw.
+- **The box's size:** the screen box's edge midpoints cast onto the surface's plane, measured
+  along u and v, so slanted and perspective views give what the user sees in the middle of the box.
+- **The faces:** the object's own faces (not the evaluated ones; the hit face maps through when
+  modifiers keep the face count, else the nearest face) that overlap the box projected along the
+  normal, face within 45° of it, and connect through such faces to the face under the cursor
+  (numpy, connected components by label propagation). So never the far side of the part, the
+  other side of a sharp edge, or a separate shell behind. The box is the cap; Scale beyond it is
+  cut off at the faces, as an Edit Mode decal is.
+- **Storage:** the same decal as Edit Mode makes (material copies, UV map, settings on the
+  image), plus `placed`, centre, normal and u in the object's own space and the box in mm. The fit
+  uses them instead of the faces' frame and clear area, so Offset, Rotation, Scale, Other Side and
+  Refit keep working, and moving, turning or scaling the object carries the decal along. They
+  travel in `dp:decals` through the 3MF round trip. **Fit to Faces** clears `placed`. This is the
+  first slice of #12's "On Surface" mode: faces are picked once, at placement, not re-picked when
+  the decal moves.
+- **Notes, one line:** nothing under the cursor (the operator keeps waiting), not a mesh, linked
+  from a library, the UV map limit, part of the box off the part or over a hole (over 20% of rays
+  missed), the label reaching past its faces (a bend over 45°, an edge), a shared mesh.
+- **Speed** (workstation; the owner's laptop is about 3x slower), 1M-triangle flat grid: the
+  first ray cast builds Blender's BVH, about 0.3 s; after that the hover and drag previews take
+  about 1 ms per mouse move. Picking faces about 0.3 s, a whole placement about 0.7 s.
+- **Not done yet:** a hover preview for the toolbar tool before the press (it needs a gizmo
+  group or a draw handler that watches the active tool; the panel button's run has one).
+- **Not chosen:** placing a
+  decal in Edit Mode with the placer (Edit Mode keeps its exact face selection); re-picking
+  faces when Offset or Scale moves a placed decal (#12).
+- **Found on the way:** undoing the creation of a decal and redoing it re-reads the image from
+  the undo file with blank pixels and the same settings, so it showed solid black. `undo_post` now
+  also redraws a decal whose image address changed.
 
 ### D-016: Flatten in the 3MF exporter by default, and as a button (0.7.0)
 Most programs show one layer of a layered 3MF: SmartStream (decal faces gray), Netfabb and Rhino;

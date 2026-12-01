@@ -19,8 +19,17 @@ The human-facing overview is in [README.md](README.md).
   that only the selected faces show them, not mirrored or upside down, not stretched, with enough
   pixels; then sequences (overlap, remove, undo-free leftovers, letter height, save and reopen,
   panel location). About 75 s. Exit status 1 on any failure.
+- **Place Decal:** `blender -b --factory-startup --python tests/blender/check_place.py`: the
+  Object Mode placer's core with hand-built views (orthographic, perspective, slanted) on a cube,
+  a 1M-triangle grid (prints timings), a cylinder, a sphere, edges and corners, a box off the part
+  and over a hole, several objects, a text object, a linked duplicate, scaled, turned and mirrored
+  objects, Fit to Faces and Remove. About 15 s.
 - **Window checks:** `tests/blender/window.sh check_undo.py` (undo restores pixels; needs a real
   window) and `tests/blender/window.sh screenshots.py --out DIR` (front, back, Solid, the panel).
+  `WINDOW_ARGS=--enable-event-simulate tests/blender/window.sh window_place.py --out DIR` drives
+  Place Decal with simulated mouse and keys (button, drag, undo/redo, Esc, Enter, Ctrl+Wheel, the
+  toolbar tool on a cylinder) and saves screenshots of the previews and results.
+  Use `flock /tmp/dp-blender-gui.lock` around window runs when other sessions use the desktop.
   `window.sh` uses a throwaway user config so no splash covers the view.
 - **Shape renders:** `blender -b --factory-startup --python tests/blender/shapes.py` renders decals on
   awkward synthetic shapes to `~/decal_press_tests/`. Look at the images; nothing judges them.
@@ -28,7 +37,7 @@ The human-facing overview is in [README.md](README.md).
   tests/blender/check_export.py`, with the fork's layered-texture export (e.g. `git -C
   ~/dev/blender-3mf-io archive test-all-prs io_mesh_3mf | tar -x -C /tmp/mf`). Checks the XML.
 - **3MF round trip:** `MF=<same folder> blender -b --factory-startup --python
-  tests/blender/check_roundtrip.py`: text, image and Replace decals exported and imported again
+  tests/blender/check_roundtrip.py`: text, image, Replace and placed decals exported and imported again
   come back editable (settings, pixels, nothing redrawn) and the same edit before and after gives
   the same pixels and UVs; several parts in one build; Strip Names & Metadata; a file whose
   metadata was dropped. About 15 s.
@@ -45,10 +54,15 @@ The human-facing overview is in [README.md](README.md).
 
 ```
 decal_press/__init__.py   everything: drawing (blf), settings on the Image, materials, UV fit, operators, panel
+decal_press/place.py      Place Decal's geometry: ray casts, the frame, the faces under a box
+                          (bpy, mathutils, numpy; no Decal Press imports). The operator, tool
+                          and drawing are in __init__.py
 decal_press/flatten.py    Flatten (bpy and numpy only); an identical copy is in blender-3mf-io
                           (io_mesh_3mf/export_3mf/flatten.py): change both together
 decal_press/fonts/        Nunito ExtraBold (static instance of the variable font, OFL)
-tests/blender/            check_decals.py (asserts), check_export.py (3MF XML, needs the 3MF fork),
+tests/blender/            check_decals.py (asserts), check_place.py (placer core),
+                          window_place.py (placer in a window, simulated input),
+                          check_export.py (3MF XML, needs the 3MF fork),
                           check_roundtrip.py (export + import, needs the 3MF fork),
                           check_flatten.py (Flatten, renders before and after),
                           check_undo.py and screenshots.py (real window, run through window.sh),
@@ -92,10 +106,10 @@ repo and pushed. Current state and next steps go here, the reasons behind decisi
 
 ## State and next steps
 
-Updated 2026-12-01 (0.7.0, Flatten).
+Updated 2026-12-01 (0.7.0, Flatten; Place Decal unreleased).
 
 - **Version:** 0.7.0, pre-release on GitHub. History in [CHANGELOG.md](CHANGELOG.md). Unreleased
-  on main: nothing. VISION's milestone numbers are names: 0.6.0 shipped the round trip (#20),
+  on main: Place Decal (#21). VISION's milestone numbers are names: 0.6.0 shipped the round trip (#20),
   0.7.0 Flatten (#11, VISION "0.6"); Placement (VISION "0.7", #12) is next.
 - **Flatten (0.7.0, #11 closed, DECISIONS D-016):** done in the 3MF exporter first (owner,
   2026-12-01): blender-3mf-io 2.7.7-fork.20, branch `flatten-layered-textures` (from
@@ -105,12 +119,18 @@ Updated 2026-12-01 (0.7.0, Flatten).
 - **3MF round trip (0.6.0, #20):** needs *Keep Layers* since fork.20. The fork prints "Object ...
   refers to material collection N with index 0 which doesn't exist" on some imports; harmless (a
   fork issue, not reported yet).
-- **Object Mode placement (#21):** investigated, not built: click to place with a ray cast, faces
-  picked by connectivity and normal angle, today's fit and storage. First slice of #12.
+- **Place Decal, Object Mode (#21, DECISIONS D-017, Unreleased):** click for a label at Letter
+  Height or drag a box; panel button and Object Mode toolbar tool; live outline on the surface;
+  R/wheel turn, Ctrl+Wheel letter height. A placed decal stores its frame in the object's space
+  (`placed`, `place_*`); the fit uses it instead of the clear-area search. Faces are picked once at
+  placement (45°, connected, under the box). Next for #12: re-pick faces when a placed decal moves
+  (On Surface), a hover preview for the tool, dragging a placed decal to move it. Not yet tried by
+  the owner, or on real parts.
 - **Builds:** every build gets a version bump, an annotated tag, a GitHub pre-release with the zip,
   a new download link on the Workbench row (ai-context, topics/workstation.md) and the zip sent to
-  the owner first. Before a build, run `check_decals.py`, `window.sh check_undo.py`,
-  `window.sh screenshots.py` (look at them), `check_export.py`, `check_roundtrip.py` and `check_flatten.py`, then install the zip in a fresh
+  the owner first. Before a build, run `check_decals.py`, `check_place.py`, `window.sh
+  check_undo.py`, `window.sh window_place.py`, `window.sh screenshots.py` (look at them),
+  `check_export.py`, `check_roundtrip.py` and `check_flatten.py`, then install the zip in a fresh
   config (`BLENDER_USER_CONFIG`/`BLENDER_USER_EXTENSIONS` in a temp folder, `blender --command
   extension install-file`, `addon_utils.enable(..., default_set=True)`) and add a decal.
 - **Repo:** `calvin-young/blender-decal-press` (renamed from `decal-press`; git follows the
@@ -130,14 +150,15 @@ Updated 2026-12-01 (0.7.0, Flatten).
   sharp text first, image size won't matter; Dual Tone is a real target (5600 now, 1200 in about
   a year); the 580 and Dual Tone resolve the same (600 dpi head, bleed to about the PA 12 grain,
   55-60 um per HP); smallest text about 2 mm; build orientation doesn't change color.
-- **Open issues:** #10 (580 print), #12 two placement modes (next), #21 Object Mode placement
-  (first step of #12), #13 API for Bucket Builder's labeled copies (0.8; Bucket Builder may get in touch about
+- **Open issues:** #10 (580 print), #12 two placement modes (next; #21's placer is its first
+  slice, closed), #13 API for Bucket Builder's labeled copies (0.8; Bucket Builder may get in touch about
   2D labels; `decals_on` exists), #14 Dual Tone (0.8), #15 Replace overwrites the active UV map
   (Flatten exists now; removing Replace is an open question), #16 linked duplicates share decals, #17 speed (Edit Mode on dense
   meshes is the slow case: 1.4 s per step at 1.3M faces; a cache of the decal's corners would
   fix it), #18 Blender 4.5 untested.
-- **Suggested next steps:** the owner's test on real parts (none yet); open a flattened file in
-  the VM readers; #21 then #12 (placement); #17 Edit Mode cache.
+- **Suggested next steps:** the owner tries Place Decal; the owner's test on real parts (none
+  yet); open a flattened file in the VM readers; #12 (On Surface: faces follow a moved decal);
+  #17 Edit Mode cache.
 - **Owner decisions pending:** keep the panel in Material Properties or the Sidebar after trying
   both (portfolio D3); the 580 print; remove Replace Material now that Flatten exists (VISION
   0.6 planned it); Flatten as the exporter default for imported Magics files with placeholder

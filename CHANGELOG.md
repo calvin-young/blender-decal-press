@@ -3,6 +3,24 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
+## Unreleased
+
+- **Place Decal in Object Mode** (#21). Click on a part to place a label at its letter height, or
+  drag a box over the part for its size, like Alt+B's clipping box. Rays through the box find the
+  surface; the label faces the surface under the box, reads upright as seen (snapped to the part's
+  straight sides) and goes on the faces under it that face the same way and connect to the one
+  under the cursor, so never on the far side of the part. A live outline laid on the surface shows
+  where it lands. R / Shift+R turn it, the wheel turns it while dragging, Ctrl+Wheel or +/- change
+  the letter height, Enter places, Esc cancels; one undo step. From the panel's **Place Decal**
+  button or the **Place Decal** tool in the Object Mode toolbar. Works on several objects (a click
+  on an unselected one selects it), unapplied scale, rotation and mirroring, linked duplicates,
+  boxes over edges, holes or partly off the part (with a one-line note when the label is cut off).
+  A placed decal keeps its place in the object's own space, so moving the object, Offset, Rotation
+  and Scale work as before; **Fit to Faces** turns it into an ordinary fitted decal.
+- The panel shows *New Decal* in Object Mode too, with *Letter Height* for clicks.
+- Fixed: after undoing the creation of a decal and redoing it, the decal showed as a solid black
+  image until edited.
+
 ## 0.7.0 (2026-12-01)
 
 - **Flatten for other programs** (#11). blender-3mf-io 2.7.7-fork.20 bakes each part's decals into

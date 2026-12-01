@@ -164,7 +164,8 @@ def box_on_plane(region, rv3d, rect, point, normal, u, v):
                     ("b", (cx, y0)), ("t", (cx, y1))):
         pts[key] = _on_plane(*ray(region, rv3d, xy), point, normal)
     center = pts["c"] or point
-    span = [pts[b] - pts[a] if pts[a] is not None and pts[b] is not None else None for a, b in (("l", "r"), ("b", "t"))]
+    span = [pts[b] - pts[a] if pts[a] is not None and pts[b] is not None else None
+            for a, b in (("l", "r"), ("b", "t"))]
     # u may be snapped a little off the screen axes: take the extents along u and v.
     width = max((abs(d.dot(u)) for d in span if d), default=0.0)
     height = max((abs(d.dot(v)) for d in span if d), default=0.0)
@@ -324,7 +325,8 @@ def footprint_outline(obj, depsgraph, p, steps=12):
     n_local = (inv.to_3x3() @ -p.normal).normalized()
     for q in pts:
         start = inv @ (q + p.normal * reach)
-        ok, loc, *_ = ev.ray_cast(start, n_local, distance=(inv.to_3x3() @ (p.normal * reach * 2)).length)
+        reach_local = (inv.to_3x3() @ (p.normal * reach * 2)).length
+        ok, loc, *_ = ev.ray_cast(start, n_local, distance=reach_local)
         out.append(mw @ loc if ok else q)
     out.append(out[0])
     return out
