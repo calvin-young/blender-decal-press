@@ -3,7 +3,7 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
-## Unreleased
+## 0.8.0 (2026-12-01)
 
 - **Place Decal in Object Mode** (#21). Click on a part to place a label at its letter height, or
   drag a box over the part for its size, like Alt+B's clipping box. Rays through the box find the
