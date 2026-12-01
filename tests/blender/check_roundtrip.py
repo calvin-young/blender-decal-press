@@ -226,6 +226,32 @@ if r:
     check_("replace decal: still Replace, opaque", img.decal_press.mode == "REPLACE"
            and pixels(img)[..., 3].min() > 0.99)
 
+def make_placed():
+    """A decal placed in Object Mode (Place Decal) on a turned, moved, scaled part."""
+    from decal_press import place
+    from mathutils import Vector
+    obj, _ = build("cube", 20)
+    obj.data.materials.append(body_material())
+    obj.location, obj.rotation_euler, obj.scale = (5, -3, 2), (0.2, 0.1, 0.6), (1.5, 1, 1)
+    bpy.context.view_layer.update()
+    mw = obj.matrix_world
+    n = (mw.to_3x3().inverted().transposed() @ Vector((0, -1, 0))).normalized()
+    u = (mw.to_3x3() @ Vector((1, 0, 0)))
+    u = (u - n * u.dot(n)).normalized()
+    centre = mw @ Vector((2, -10, 1))
+    face = next(p.index for p in obj.data.polygons if p.normal.y < -0.9)
+    hit = place.Hit(obj, centre, n, face, Vector((0, 0)), None)
+    p = place.Placement(obj=obj, center=centre, normal=n, u=u, v=n.cross(u), width=14,
+                        height=6, seed=hit, missed=0, steep=0, clicked=False)
+    scene.decal_press_new.kind, scene.decal_press_new.text = "TEXT", "Placed 3"
+    return dp.place_decal(bpy.context, p, scene.decal_press_new)[0]
+
+
+# Placed decal: its frame is stored in the part's own space and comes back with it.
+r = roundtrip_case("placed decal", make_placed, [("offset", (1.0, 0.5)), ("text", "Placed 4")])
+if r:
+    check_("placed decal: still placed after import", r[1].decal_press.placed)
+
 # Several parts in one build (as Bucket Builder exports them): each keeps its own decals,
 # and a linked copy keeps the decals of the part it copies.
 clear()

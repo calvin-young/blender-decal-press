@@ -221,6 +221,16 @@ p = drag(TOP, (-8, -3, 10), (8, 3, 10), turn=math.radians(90))
 check((p.u - Vector((0, 1, 0))).length < 1e-4 and abs(p.width - 16) < 0.05,
       "cube: turning while dragging turns the frame and keeps the box's size")
 
+persp = View((0, 0, -1), (0, 0, 0), perspective=True)
+p = drag(persp, (-8, -3, 10), (8, 3, 10))
+check(p is not None and abs(p.width - 16) < 0.05 and abs(p.height - 6) < 0.05,
+      f"cube, perspective view: the box measures 16 x 6 mm ({p.width:.2f} x {p.height:.2f})")
+slant = View((0, 1, -2), (0, 0, 10), perspective=True)
+p = drag(slant, (-8, -3, 10), (8, 3, 10))
+check(p is not None and abs(p.width - 16) < 1.6 and abs(p.height - 6) < 0.9
+      and (p.v - Vector((0, 1, 0))).length < 1e-3,
+      f"cube, slanted perspective: about 16 x 6 mm, upright as seen ({p.width:.2f} x {p.height:.2f})")
+
 # Image decal, click.
 src = bpy.data.images.new("logo", 200, 100)
 new = new_settings()
