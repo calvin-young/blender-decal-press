@@ -34,6 +34,7 @@ from gpu_extras.batch import batch_for_shader
 from bpy.props import (BoolProperty, EnumProperty, FloatProperty,
                        FloatVectorProperty, IntProperty, PointerProperty,
                        StringProperty)
+from bpy_extras.io_utils import ExportHelper
 from mathutils import Vector
 
 from . import flatten, place
@@ -2220,9 +2221,9 @@ def layered_parts(objects):
 
 class DECALPRESS_OT_flatten(bpy.types.Operator):
     """Bake the decals of the selected objects into one texture, UV map and material per part, \
-in the scene, for other programs. The 3MF exporter does this by itself (Layered Textures: \
-Flatten); use this before exporting OBJ (then unpack the image) or to check the result. Undo brings \
-the decals back"""
+in the scene, for older programs that show only one layer of a 3MF. The 3MF exporter already \
+does this by default (Layered Textures: Flatten); use this with another exporter or to check the \
+result. Undo brings the decals back"""
     bl_idname = "decal_press.flatten"
     bl_label = "Flatten Decals"
     bl_options = {"REGISTER", "UNDO"}
@@ -2265,6 +2266,187 @@ the decals back"""
                 else f"{len(done)} parts, one texture each")
         self.report({"WARNING"} if problems else {"INFO"},
                     "; ".join([f"Flattened {what}"] + problems))
+        return {"FINISHED"}
+
+
+HELP_URL = ("https://github.com/calvin-young/blender-decal-press/blob/main/README.md"
+            "#when-to-flatten")
+
+
+class DECALPRESS_OT_help(bpy.types.Operator):
+    """When decals need flattening, and when they don't: opens the Decal Press guide on GitHub"""
+    bl_idname = "decal_press.help"
+    bl_label = "When to Flatten"
+
+    def execute(self, context):
+        bpy.ops.wm.url_open(url=HELP_URL)
+        return {"FINISHED"}
+
+
+def _file_stem(name, taken):
+    """A file name for name's image: letters, digits, - and _ only (some OBJ readers stop at a
+    space), unique among taken."""
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_") or "part"
+    out, n = stem, 1
+    while out.lower() in taken:
+        n += 1
+        out = f"{stem}_{n}"
+    taken.add(out.lower())
+    return out
+
+
+class _FlattenedCopies:
+    """For the length of a with-block, each object shows a flattened copy of its mesh, with
+    the image saved as a PNG in folder; afterwards the scene is exactly as it was (the same
+    swap as blender-3mf-io's 3MF export, layer_flattening.py). .done counts the flattened
+    meshes, .problems lists the objects left as they are, .warnings Flatten's notes."""
+
+    def __init__(self, objects, folder):
+        self.objects, self.folder = objects, folder
+        self.done, self.problems, self.warnings = 0, [], []
+        self._swaps, self._made = [], []  # (obj, mesh, linked slots); (copy, name, mesh, result)
+
+    def __enter__(self):
+        copies, taken = {}, set()
+        for obj in self.objects:
+            original = obj.data
+            linked = [(i, s.material) for i, s in enumerate(obj.material_slots) if s.link == "OBJECT"]
+            if original in copies:
+                copy = copies[original]
+                self._swaps.append((obj, original, linked))
+                obj.data = copy
+                for slot in obj.material_slots:
+                    if slot.link == "OBJECT":
+                        slot.material = copy.materials[0] if copy.materials else None
+                continue
+            copy = original.copy()
+            name = original.name
+            self._swaps.append((obj, original, linked))
+            obj.data = copy
+            try:
+                result = flatten.flatten_object(obj, name=f"{obj.name} Flattened")
+            except flatten.FlattenError as err:
+                obj.data = original
+                self._swaps.pop()
+                bpy.data.meshes.remove(copy)
+                self.problems.append(f"{obj.name}: {err}")
+                continue
+            original.name = name + " (layers)"
+            copy.name = name
+            self._made.append((copy, name, original, result))
+            copies[original] = copy
+            img = result.image
+            path = os.path.join(self.folder, _file_stem(obj.name, taken) + ".png")
+            img.filepath_raw = path
+            img.file_format = "PNG"
+            img.save(filepath=path)
+            img.unpack(method="REMOVE")  # a file now, which the OBJ exporter writes
+            self.warnings += [f"{obj.name}: {w}" for w in result.warnings]
+            self.done += 1
+        return self
+
+    def __exit__(self, *exc):
+        for obj, original, linked in reversed(self._swaps):
+            obj.data = original
+            for index, material in linked:
+                obj.material_slots[index].material = material
+        for copy, name, original, result in self._made:
+            bpy.data.meshes.remove(copy)
+            original.name = name
+            if result.material.users == 0:
+                bpy.data.materials.remove(result.material)
+            if result.image.users == 0:
+                bpy.data.images.remove(result.image)
+        return False
+
+
+_AXES = [(a, n, "") for a, n in (("X", "X"), ("Y", "Y"), ("Z", "Z"), ("NEGATIVE_X", "-X"),
+                                 ("NEGATIVE_Y", "-Y"), ("NEGATIVE_Z", "-Z"))]
+
+
+class DECALPRESS_OT_export_obj(bpy.types.Operator, ExportHelper):
+    """Export Wavefront OBJ with the decals baked into one texture per part, saved next to the \
+file. Blender's own OBJ export leaves decals out. The scene isn't changed"""
+    bl_idname = "decal_press.export_obj"
+    bl_label = "Export OBJ"
+    filename_ext = ".obj"
+    filter_glob: StringProperty(default="*.obj", options={"HIDDEN"})
+    # The OBJ exporter's own names and defaults; everything else stays at its default, with
+    # materials, UVs and normals on and Path Mode: Copy.
+    export_selected_objects: BoolProperty(
+        name="Selected Only", default=False, description="Export only the selected objects")
+    global_scale: FloatProperty(name="Scale", default=1.0, min=0.0001, max=10000.0,
+                                description="Value by which to enlarge or shrink the objects")
+    forward_axis: EnumProperty(name="Forward Axis", items=_AXES, default="NEGATIVE_Z")
+    up_axis: EnumProperty(name="Up Axis", items=_AXES, default="Y")
+    apply_modifiers: BoolProperty(name="Apply Modifiers", default=True,
+                                  description="Apply modifiers to the exported meshes")
+    export_triangulated_mesh: BoolProperty(
+        name="Triangulated Mesh", default=False,
+        description="All ngons with four or more vertices are triangulated")
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode in {"OBJECT", "EDIT_MESH"}
+
+    def _objects(self, context):
+        pool = context.selected_objects if self.export_selected_objects else context.view_layer.objects
+        return [o for o in pool if o.type == "MESH" and object_decals(o)]
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        n = len(self._objects(context))
+        col = layout.column(align=True)
+        col.label(text=f"Decals on {n} part{'' if n == 1 else 's'} are baked" if n
+                  else "No decals to bake", icon="INFO")
+        col.label(text="into textures next to the file" if n else "", icon="BLANK1")
+        header, body = layout.panel("DECALPRESS_obj_include", default_closed=False)
+        header.label(text="Include")
+        if body:
+            body.column(heading="Limit to").prop(self, "export_selected_objects",
+                                                 text="Selected Only")
+        header, body = layout.panel("DECALPRESS_obj_transform", default_closed=False)
+        header.label(text="Transform")
+        if body:
+            body.prop(self, "global_scale")
+            body.prop(self, "forward_axis")
+            body.prop(self, "up_axis")
+        header, body = layout.panel("DECALPRESS_obj_geometry", default_closed=False)
+        header.label(text="Geometry")
+        if body:
+            body.prop(self, "apply_modifiers")
+            body.prop(self, "export_triangulated_mesh")
+
+    def execute(self, context):
+        if self.forward_axis[-1] == self.up_axis[-1]:
+            self.report({"ERROR"}, "Forward and Up can't be the same axis")
+            return {"CANCELLED"}
+        editing = context.mode == "EDIT_MESH"
+        if editing:
+            bpy.ops.object.mode_set(mode="OBJECT")
+        try:
+            with tempfile.TemporaryDirectory(prefix="decal_press_obj_") as folder:
+                with _FlattenedCopies(self._objects(context), folder) as flat:
+                    result = bpy.ops.wm.obj_export(
+                        filepath=self.filepath, check_existing=False,
+                        export_selected_objects=self.export_selected_objects,
+                        global_scale=self.global_scale, forward_axis=self.forward_axis,
+                        up_axis=self.up_axis, apply_modifiers=self.apply_modifiers,
+                        export_triangulated_mesh=self.export_triangulated_mesh,
+                        export_uv=True, export_normals=True, export_materials=True,
+                        path_mode="COPY")
+        finally:
+            if editing:
+                bpy.ops.object.mode_set(mode="EDIT")
+        if "FINISHED" not in result:
+            return {"CANCELLED"}
+        name = os.path.basename(self.filepath)
+        msg = (f"Exported {name} with decals baked on {flat.done} part"
+               f"{'' if flat.done == 1 else 's'}" if flat.done else f"Exported {name}")
+        notes = [f"decals left out on {p}" for p in flat.problems] + flat.warnings
+        self.report({"WARNING"} if notes else {"INFO"}, "; ".join([msg] + notes))
         return {"FINISHED"}
 
 
@@ -2543,6 +2725,21 @@ def _draw_decal(layout, img, on_face=False):
         info.label(text="Bigger than the faces' clear area: may be cut off", icon="INFO")
 
 
+def _draw_other_programs(layout):
+    """Flatten Decals and Export OBJ, with when they're needed and a link to the guide."""
+    header, body = layout.panel("decal_press_other_programs", default_closed=False)
+    header.label(text="Older Programs and OBJ")
+    header.operator(DECALPRESS_OT_help.bl_idname, text="", icon="HELP", emboss=False)
+    if not body:
+        return
+    col = body.column(align=True)
+    col.label(text="Not needed to keep working in Blender,", icon="INFO")
+    col.label(text="or for programs that read layered 3MF", icon="BLANK1")
+    row = body.row(align=True)
+    row.operator(DECALPRESS_OT_flatten.bl_idname, text="Flatten Decals", icon="TEXTURE")
+    row.operator(DECALPRESS_OT_export_obj.bl_idname, text="Export OBJ…", icon="EXPORT")
+
+
 class _DecalPanel:
     bl_label = "Decal Press"
 
@@ -2565,11 +2762,7 @@ class _DecalPanel:
             if any(m.type in SHAPE_MODIFIERS and m.show_viewport for m in obj.modifiers):
                 layout.label(text="Modifiers move the surface under the decals: "
                                   "apply them for exact placement", icon="INFO")
-            if layered_parts([obj]):
-                col = layout.column(align=True)
-                col.label(text="For other programs, 3MF export flattens decals", icon="INFO")
-                col.label(text="OBJ: Flatten Decals and unpack images first", icon="BLANK1")
-            layout.operator(DECALPRESS_OT_flatten.bl_idname, icon="TEXTURE")
+            _draw_other_programs(layout)
         flat = flattened_on_export.get(obj.session_uid)
         if flat and not decals:
             layout.label(text=f"{flat} decal(s) were flattened when this file was exported",
@@ -2672,21 +2865,21 @@ class DECALPRESS_PT_export_hint(bpy.types.Panel):
             mode = getattr(context.space_data.active_operator, "layered_textures", None)
             # Short lines: the dialog's sidebar is narrow.
             if mode == "FLATTEN":
-                return ["For other programs, decals", f"on {parts} are flattened",
+                return ["For older programs, decals", f"on {parts} are flattened",
                         "Keep Layers to edit in Blender"]
             if mode == "KEEP":
-                return [f"Decal layers on {parts},", "for Blender and Magics",
-                        "Flatten for other programs"]
+                return [f"Decal layers on {parts}, for", "Blender and programs that",
+                        "read layers. Older programs:", "Flatten"]
             return [f"Decal layers on {parts}",  # a 3MF add-on without the option
-                    "For other programs, Flatten", "Decals first (undo restores)"]
+                    "For older programs, Flatten", "Decals first (undo restores)"]
         n = len([o for o in objects if object_decals(o)])
         parts = f"{n} part{'s' if n > 1 else ''}"
         if kind == "WM_OT_stl_export":
             return ["STL has no color: decals", f"on {parts} are lost"] if n else []
         if kind == "WM_OT_obj_export":
             if n:
-                return [f"OBJ loses decals on {parts}", "Flatten Decals, then unpack",
-                        "images (File > External Data)"]
+                return [f"OBJ loses decals on {parts}", "Use Export OBJ in the",
+                        "Decal Press panel instead"]
             if _unsaved_images(objects):
                 return ["OBJ writes only saved images:", "File > External Data >",
                         "Unpack Resources"]
@@ -2725,7 +2918,8 @@ def _register_panels():
 classes = (DecalSettings, NewDecalSettings, DecalPreferences, DECALPRESS_OT_add,
            DECALPRESS_OT_place,
            DECALPRESS_OT_rotate, DECALPRESS_OT_select, DECALPRESS_OT_refit,
-           DECALPRESS_OT_remove, DECALPRESS_OT_flatten, DECALPRESS_PT_export_hint)
+           DECALPRESS_OT_remove, DECALPRESS_OT_flatten, DECALPRESS_OT_export_obj,
+           DECALPRESS_OT_help, DECALPRESS_PT_export_hint)
 
 
 def register():

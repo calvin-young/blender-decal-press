@@ -17,7 +17,7 @@ summaries only, never prompt text.
 
 | Bugs found | UI tweaks | New features | Direction | Total |
 |---|---|---|---|---|
-| 3 | 8 | 11 | 9 | 31 |
+| 3 | 10 | 11 | 9 | 33 |
 
 ## Sessions
 
@@ -28,12 +28,16 @@ summaries only, never prompt text.
 | 2026-11-30 | Claude Code (workstation), Opus 5.5 | 2 (relayed by an orchestrating session) | 2 | 3MF round-trip proposal (#20), then 0.6.0: editable decals after a 3MF import |
 | 2026-11-30/12-01 | Claude Code (workstation), Opus 5.5 | 2 (relayed by an orchestrating session) | 3 | 0.7.0: Flatten in the 3MF exporter (fork.20) and as a button, compatibility notes, Object Mode placement investigated (#21) |
 | 2026-12-01 | Claude Code (workstation), Opus 5.5 | 1 (relayed by an orchestrating session) | 2 | Place Decal in Object Mode (#21): click or drag a box, toolbar tool, scenario tests |
-| 2026-12-01 | Claude Code (workstation), Opus 5.5 | 1 (relayed by an orchestrating session) | 2 | Notes reworded (compatibility first), OBJ and STL characterized, OBJ/STL dialog notes (unreleased) |
+| 2026-12-01 | Claude Code (workstation), Opus 5.5 | 1 (relayed by an orchestrating session) | 2 | Notes reworded (compatibility first), OBJ and STL characterized, OBJ/STL dialog notes (0.8.0) |
+| 2026-12-01 | Claude Code (workstation), Opus 5.5 | 1 (relayed by an orchestrating session) | 2 | 0.9.0: Export OBJ…, the Older Programs and OBJ section, a help link, When to flatten guide |
 
 ## Steering
 
 Newest first, tagged with its kind (decide, correct, domain, tested, scope) and category (bug, ui,
 feature, direction).
+
+- 2026-12-01 [scope][ui]: two clear flatten paths (older 3MF programs; OBJ), with OBJ's unpack and Path Mode done for the user if possible.
+- 2026-12-01 [scope][ui]: say in the UI that flattening is only for compatibility or OBJ, not for Blender or the printer API, with a help button to the docs.
 
 - 2026-12-01 [scope][feature]: build the Object Mode placer, tried on a variety of scenarios, with the most intuitive interface.
 - 2026-12-01 [scope][ui]: drag a box, like Alt+B, to set the label's rough bounds.

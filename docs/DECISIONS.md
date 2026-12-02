@@ -7,7 +7,8 @@ Newest first within each section.
 
 | ID | Requirement (date) | Status |
 | --- | --- | --- |
-| R-014 | "Flatten by default is OK, as long as you can set your own local default in the preferences"; "the reminder text should emphasize it's for compatibility with other programs"; "some folks will export as OBJ, and since we can't alter that exporter, we need to characterize it and recommend flattening before exporting OBJ too" (2026-12-01) | Unreleased: blender-3mf-io fork.21 (preference), reworded notes, D-018 |
+| R-015 | "Two flatten buttons": Flatten for 3MF (older software) and flatten for OBJ, ideally doing the unpack and Path Mode itself, else a popup with instructions; make clear flattening is only for compatibility or OBJ, not for Blender or the printer API / Magics; a help button to the docs; unsure whether to name programs in the UI (2026-12-01) | 0.9.0: D-019 |
+| R-014 | "Flatten by default is OK, as long as you can set your own local default in the preferences"; "the reminder text should emphasize it's for compatibility with other programs"; "some folks will export as OBJ, and since we can't alter that exporter, we need to characterize it and recommend flattening before exporting OBJ too" (2026-12-01) | 0.8.0: blender-3mf-io fork.21 (preference), reworded notes, D-018; 0.9.0 Export OBJ (D-019) |
 | R-013 | "Build the Object Mode placer. Try a variety of scenarios and build the most intuitive interface you can"; draw a box, like Alt+B, for the label's rough bounds (2026-12-01) | Unreleased: D-017, #21 |
 | R-012 | "Flatten should be done primarily in the exporter, but can also be an option in Decal Press"; can decals be applied without Edit Mode? (2026-12-01) | 0.7.0 with blender-3mf-io fork.20: D-016; Object Mode placement: #21 |
 | R-011 | Notes in the docs and UI that decals need flattening to show and print properly in programs like Netfabb, with recommendations from the compatibility results (2026-11-30) | 0.7.0: docs/COMPATIBILITY.md, README, panel and export-dialog notes |
@@ -24,7 +25,49 @@ Newest first within each section.
 
 ## Decisions
 
-### D-018: OBJ and STL get notes, not a workaround (unreleased)
+### D-019: Export OBJ… instead of a second flatten button; one section, a help link (0.9.0)
+The owner asked for two flatten buttons, one for 3MF and one for OBJ that would also unpack the
+image and set Path Mode, and asked for the best UX (R-015). Options tried or weighed:
+- **A. "Flatten for OBJ" in the scene, writing the image to a file** (next to the .blend, or a
+  folder the user picks). Prototyped the core: a flattened image saved to disk and unpacked gets a
+  `map_Kd`, even with the default *Path Mode: Auto*. Rejected: still three steps (flatten, export,
+  undo), the scene is changed until undone, a file never saved has no folder to write to (a
+  folder prompt adds a step), the PNG stays on disk after undo, and Auto writes a path to that
+  PNG rather than copying it next to the .obj.
+- **B. A popup with the manual steps** (Flatten, Unpack Resources, Path Mode: Copy). Rejected:
+  the fewest changes, but the user still does three steps and can get one wrong; Unpack
+  Resources also writes every packed image of the file into a `textures` folder.
+- **C. Prepare the scene, then open Blender's own OBJ dialog** (`wm.obj_export('INVOKE_DEFAULT',
+  path_mode='COPY')`) and restore when it closes. Not built: the dialog returns at once, so the
+  scene would stay flattened while the dialog is open, restoring needs a modal operator watching
+  for the dialog to close (cancel included), an autosave in between would save the flattened
+  scene, and the user could switch Path Mode back to Auto and get paths into a temporary folder.
+- **D. Export OBJ… (chosen):** Decal Press's own export operator (`ExportHelper`, `.obj`). On
+  Export it swaps each part with decals for a flattened copy of its mesh (the same swap as
+  blender-3mf-io's 3MF Flatten), saves each image as `<part>.png` in a temporary folder, runs
+  `wm.obj_export` with *Path Mode: Copy* (so the PNGs land next to the .obj) and materials, UVs
+  and normals on, then puts the meshes, names and object-linked slots back and removes the
+  copies. One step, no surprises, the scene untouched, works in unsaved files, nothing to undo
+  (it pushes no undo step; `check_undo.py` checks undo after it is clean). Replace decals are
+  baked too (they're packed images, which OBJ also drops). Cost: its dialog shows only the OBJ
+  options people change for print parts (Selected Only, Scale, axes, Apply Modifiers,
+  Triangulated Mesh), with the OBJ exporter's names and defaults; the rest stay at their
+  defaults. Mirroring all 30 of them was judged not worth it; easy to add one if asked.
+- **Layout:** the owner's "two clear paths" kept as one section, *Older Programs and OBJ*, with
+  *Flatten Decals* and *Export OBJ…* side by side. *Flatten Decals* keeps its name rather than
+  "Flatten for 3MF": the 3MF exporter already flattens by default, so a "for 3MF" button suggests
+  a step 3MF export doesn't need; its tooltip says when to use it (another exporter, or to look).
+  The section only shows when the object has decals.
+- **Wording:** "Not needed to keep working in Blender, or for programs that read layered 3MF".
+  The add-on's UI names no other program (also changed in the 3MF dialog's note, which said
+  Magics): names date and differ between users' setups, and the docs can say who was tested
+  when. The README's *When to flatten* table names them.
+- **Help:** a `HELP` icon in the section header (Blender's own style for help links), an operator
+  with its own tooltip that calls `wm.url_open` on the README's *When to flatten* section.
+- **Not done:** an entry in *File → Export* (the panel button and the OBJ dialog's note point to
+  it; an export menu entry is an open question for the owner).
+
+### D-018: OBJ and STL get notes, not a workaround (0.8.0)
 Blender's OBJ and STL exporters are built in and can't be changed (owner, 2026-12-01: "we can't
 alter that exporter, we need to characterize it and recommend flattening"). Tests on 5.2.3
 ([COMPATIBILITY.md](COMPATIBILITY.md#obj-and-stl)): OBJ writes a `map_Kd` only for an image linked
@@ -38,7 +81,7 @@ The OBJ and STL dialogs get a note through the same panel as the 3MF dialog: a `
 Python, but a panel in the dialog's sidebar shows under their options all the same, and nothing of
 theirs is touched. Flatten Decals doesn't unpack the image by itself: that writes files next to the
 .blend, which the user should choose. Considered and left for later: a one-click "flatten and unpack"
-for OBJ.
+for OBJ. (Done in 0.9.0 as Export OBJ: D-019.)
 
 ### D-017: Place Decal: click, or drag a box, in Object Mode (Unreleased)
 The owner asked for placement without Edit Mode and suggested dragging a box like Alt+B (#21).

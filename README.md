@@ -17,10 +17,12 @@ printing (e.g. HP MJF 580): legible labels and logos with no embossing or engrav
   softness), e.g. to drop a white background.
 - **Layered over the material** by default: the faces keep their own color or texture and the decal
   sits on top, so it stays editable.
-- **Flattened for other programs:** [blender-3mf-io](https://github.com/calvin-young/blender-3mf-io)
+- **Flattened for older programs:** [blender-3mf-io](https://github.com/calvin-young/blender-3mf-io)
   (2.7.7-fork.20 or later) bakes each part's decals into one ordinary texture when it exports
   (*Layered Textures: Flatten*, its default), which every program we tried shows; the scene keeps
-  its layers. **Flatten Decals** in the panel does the same in the scene, for other formats.
+  its layers. **Flatten Decals** in the panel does the same in the scene.
+- **Export OBJ** with the decals baked into a texture next to the file, in one step. Blender's
+  own OBJ export leaves decals out. The scene isn't changed.
 - **Fits awkward faces:** the decal goes in the largest clear area inside the selection (round,
   triangular, L-shaped, curved), lined up with the faces' straight sides. **Offset**, **Rotation**
   and **Scale** adjust it afterwards.
@@ -62,7 +64,8 @@ Blender: *Edit → Preferences → Get Extensions → ⌄ → Install from Disk*
 
 Export with *File → Export → 3D Manufacturing Format (.3mf)* from blender-3mf-io. Leave
 *Layered Textures* on *Flatten* unless the file goes back into Blender for editing, or to a
-program that blends layers (see below).
+program that blends layers (see below). For OBJ, use **Export OBJ…** in the panel's *Older
+Programs and OBJ* section.
 
 Preferences can move the panel to a tab in the 3D Viewport's sidebar instead. *Overlays → Decals*
 hides them in Solid shading.
@@ -86,17 +89,35 @@ Blender's own OBJ and STL exporters (Blender 5.2, tested by re-importing into Bl
 
 | Format | Decals as they are | After *Flatten Decals* |
 |---|---|---|
-| OBJ | lost: decal faces get the plain base color | shown, once the image is unpacked to a file |
+| OBJ | lost: decal faces get the plain base color | shown with Decal Press's **Export OBJ…** |
 | STL | no color at all | no color at all |
 
-For OBJ, click *Flatten Decals*, then *File → External Data → Unpack Resources*, and export with
-*Path Mode: Copy*; undo brings the decals back. The OBJ exporter only writes images that are files
-and only reads an image linked straight into Base Color.
+For OBJ, use **Export OBJ…** in the Decal Press panel: it bakes each part's decals into a PNG
+next to the .obj and leaves the scene as it was. Blender's own OBJ export writes only images that
+are files, linked straight into Base Color, so it leaves decals out (its dialog says so).
 
 Use *Keep Layers* only to edit the decals again after importing the file into Blender, or for
 files whose label layers are swapped later in Magics. Nothing exported by Decal Press has been
 printed yet; layered files print on the Jet Fusion 580 when sent through the printer's API (a
 user's report).
+
+## When to flatten
+
+Flattening bakes a part's decal layers into one ordinary texture. You only need it for programs
+that can't show layers, and for OBJ:
+
+| You're... | Flatten? |
+|---|---|
+| Still working in Blender, or saving the .blend | No: decals stay editable layers |
+| Exporting 3MF for an older program that shows one layer (SmartStream, Netfabb, Rhino, any program not tested) | Nothing to do: the 3MF export flattens by default |
+| Exporting 3MF to come back into Blender, for a Magics workflow that swaps label layers, or sending a layered 3MF to the printer through its API | No: export with *Keep Layers* |
+| Exporting OBJ | Use **Export OBJ…** in the panel (it flattens a copy) |
+| Exporting STL | STL has no color: use 3MF or OBJ |
+| Using another exporter, or checking what the flattened texture looks like | **Flatten Decals** in the panel; undo brings the decals back |
+
+The panel's *Older Programs and OBJ* section has both buttons, and its **?** opens this section.
+The add-on's interface doesn't name other programs; the tests behind this table are in
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## How it works
 
@@ -125,7 +146,7 @@ how the fit works and why. Text is drawn with Blender's own `blf` module. 1 Blen
 
 ## Status
 
-0.7.0, in development. Tested on Blender 5.2.3 only; declared for 4.5 and newer (`blf.bind_imbuf`
+0.9.0, in development. Tested on Blender 5.2.3 only; declared for 4.5 and newer (`blf.bind_imbuf`
 first appears in the 4.5 release notes), but 4.5 is untested
 ([issue](https://github.com/calvin-young/blender-decal-press/issues)). Not yet printed from a file
 exported by this add-on. Version history: [CHANGELOG.md](CHANGELOG.md).

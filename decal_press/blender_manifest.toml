@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "decal_press"
-version = "0.8.0"
+version = "0.9.0"
 name = "Decal Press"
 tagline = "Text and image decals on faces, for full-color 3D printing"
 maintainer = "Calvin Young <github.com/calvin-young>"
@@ -18,4 +18,4 @@ license = ["SPDX:GPL-3.0-or-later"]
 copyright = ["2026 Calvin Young"]
 
 [permissions]
-files = "Reads a font file and writes a temporary PNG"
+files = "Reads a font file, writes temporary PNGs, and writes OBJ exports with their textures"

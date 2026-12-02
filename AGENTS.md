@@ -7,7 +7,7 @@ The human-facing overview is in [README.md](README.md).
 
 - **What it is:** a Blender add-on that puts text or image decals on selected faces as textures,
   layered over the faces' material (layered 3MF) or replacing it, for full-color printing.
-- **Status:** in development (0.7.0, 2026-12-01). Tested on Blender 5.2.3 only.
+- **Status:** in development (0.9.0, 2026-12-01). Tested on Blender 5.2.3 only.
 - **Runs in:** Blender 4.5+ as an extension (`decal_press/blender_manifest.toml`).
 
 ## Setup, test, package
@@ -47,6 +47,11 @@ The human-facing overview is in [README.md](README.md).
   with MF, exports (also an unflattened part through the exporter's Flatten), imports and compares
   again. About 30 s. `OUT=` keeps the renders. `check_export.py` and `check_roundtrip.py` export
   with *Keep Layers* (fork.20 flattens by default).
+- **Export OBJ:** `blender -b --factory-startup --python tests/blender/check_obj.py`: parts with
+  text, image and Replace decals, a textured base, a linked duplicate and a plain part, in a file
+  never saved; checks the .mtl and PNGs, that the scene is unchanged, Selected Only from Edit Mode,
+  and that the re-imported OBJ renders like the layers (Cycles). About 20 s. `OUT=` keeps the files.
+  `window.sh check_undo.py` also checks undo after Export OBJ.
 - **Build a zip:** `cd decal_press && zip -r ../decal_press-<version>.zip . -x "__pycache__/*"`.
   Bump `version` in the manifest first.
 
@@ -65,6 +70,7 @@ tests/blender/            check_decals.py (asserts), check_place.py (placer core
                           check_export.py (3MF XML, needs the 3MF fork),
                           check_roundtrip.py (export + import, needs the 3MF fork),
                           check_flatten.py (Flatten, renders before and after),
+                          check_obj.py (Export OBJ, renders the re-imported OBJ),
                           check_undo.py and screenshots.py (real window, run through window.sh),
                           shapes.py (renders)
 docs/                     DECISIONS.md, COMPATIBILITY.md (what other programs show), PROMPT_STATS.md,
@@ -106,11 +112,15 @@ repo and pushed. Current state and next steps go here, the reasons behind decisi
 
 ## State and next steps
 
-Updated 2026-12-01 (0.7.0, Flatten; Place Decal unreleased).
+Updated 2026-12-01 (0.9.0, Export OBJ and the "Older Programs and OBJ" section).
 
-- **Version:** 0.7.0, pre-release on GitHub. History in [CHANGELOG.md](CHANGELOG.md). Unreleased
-  on main: Place Decal (#21). VISION's milestone numbers are names: 0.6.0 shipped the round trip (#20),
-  0.7.0 Flatten (#11, VISION "0.6"); Placement (VISION "0.7", #12) is next.
+- **Version:** 0.9.0, pre-release on GitHub. History in [CHANGELOG.md](CHANGELOG.md).
+  VISION's milestone numbers are names: 0.6.0 shipped the round trip (#20), 0.7.0 Flatten (#11,
+  VISION "0.6"), 0.8.0 Place Decal (#21); Placement (VISION "0.7", #12) is next.
+- **Export OBJ (0.9.0, DECISIONS D-019):** the panel's *Older Programs and OBJ* section has
+  *Flatten Decals*, *Export OBJ…* (flattens copies, PNG per part next to the .obj, scene
+  untouched) and a ? button to the README's *When to flatten*. The UI names no other program; the
+  docs do. Not tried by the owner; an OBJ from it not yet opened outside Blender.
 - **Flatten (0.7.0, #11 closed, DECISIONS D-016):** done in the 3MF exporter first (owner,
   2026-12-01): blender-3mf-io 2.7.7-fork.20, branch `flatten-layered-textures` (from
   `layered-textures`, merged into `test-all-prs`), *Layered Textures: Flatten* by default. The
@@ -119,7 +129,7 @@ Updated 2026-12-01 (0.7.0, Flatten; Place Decal unreleased).
 - **3MF round trip (0.6.0, #20):** needs *Keep Layers* since fork.20. The fork prints "Object ...
   refers to material collection N with index 0 which doesn't exist" on some imports; harmless (a
   fork issue, not reported yet).
-- **Place Decal, Object Mode (#21, DECISIONS D-017, Unreleased):** click for a label at Letter
+- **Place Decal, Object Mode (#21, DECISIONS D-017, 0.8.0):** click for a label at Letter
   Height or drag a box; panel button and Object Mode toolbar tool; live outline on the surface;
   R/wheel turn, Ctrl+Wheel letter height. A placed decal stores its frame in the object's space
   (`placed`, `place_*`); the fit uses it instead of the clear-area search. Faces are picked once at
@@ -130,7 +140,7 @@ Updated 2026-12-01 (0.7.0, Flatten; Place Decal unreleased).
   a new download link on the Workbench row (ai-context, topics/workstation.md) and the zip sent to
   the owner first. Before a build, run `check_decals.py`, `check_place.py`, `window.sh
   check_undo.py`, `window.sh window_place.py`, `window.sh screenshots.py` (look at them),
-  `check_export.py`, `check_roundtrip.py` and `check_flatten.py`, then install the zip in a fresh
+  `check_export.py`, `check_roundtrip.py`, `check_flatten.py` and `check_obj.py`, then install the zip in a fresh
   config (`BLENDER_USER_CONFIG`/`BLENDER_USER_EXTENSIONS` in a temp folder, `blender --command
   extension install-file`, `addon_utils.enable(..., default_set=True)`) and add a decal.
 - **Repo:** `calvin-young/blender-decal-press` (renamed from `decal-press`; git follows the
@@ -162,7 +172,7 @@ Updated 2026-12-01 (0.7.0, Flatten; Place Decal unreleased).
 - **Owner decisions pending:** keep the panel in Material Properties or the Sidebar after trying
   both (portfolio D3); the 580 print; remove Replace Material now that Flatten exists (VISION
   0.6 planned it); Flatten as the exporter default for imported Magics files with placeholder
-  layers (they need Keep Layers).
+  layers (they need Keep Layers); whether Export OBJ should also appear in *File → Export*.
 - **For other add-ons:** `decals_on(obj)` (in `__init__.py`) lists an object's decals with their
   text, size and problems, for Bucket Builder's export check (portfolio D6).
 - [docs/AUDIT.md](docs/AUDIT.md) (2026-11-12) and [docs/VISION.md](docs/VISION.md) hold the review

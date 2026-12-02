@@ -58,11 +58,13 @@ imported back into Blender. No other program has opened these files yet.
 It also writes only the active UV map, so each decal's own UV map (`UVMap Layer 1`, ...) is
 dropped. Flatten Decals makes its `Flattened` UV map the active one, which is what OBJ needs.
 
-What works: **Flatten Decals**, then *File → External Data → Unpack Resources* (or *Image → Save
-As* in the Image Editor), then export with *Path Mode: Copy* so the image lands next to the .obj.
-The re-imported OBJ rendered the same as the decal layers in Blender (Cycles, mean difference
-under 0.4/255, front, top and side). Unpacked flattened images are named `<part> Flattened.png`;
-Blender reads the space in the name, other OBJ readers are untested.
+What works: Decal Press's **Export OBJ…** (0.9.0, in the panel's *Older Programs and OBJ*
+section). It flattens a copy of each part with decals, saves the image as a PNG, and runs
+Blender's OBJ exporter with *Path Mode: Copy*, so `<part>.png` lands next to the .obj (letters,
+digits, `-` and `_` only: some OBJ readers stop at a space); then the scene is put back as it
+was. The re-imported OBJ renders like the decal layers in Blender (Cycles, mean difference under
+1/255, front, top and side; `tests/blender/check_obj.py`). By hand, the same result comes from
+**Flatten Decals**, *File → External Data → Unpack Resources*, then export with *Path Mode: Copy*.
 
 | Exported as OBJ | Decal faces after re-import into Blender |
 |---|---|
@@ -70,6 +72,7 @@ Blender reads the space in the name, other OBJ readers are untested.
 | Replace decal, as it is | plain gray: no texture written |
 | Flatten Decals, image still packed | the whole part plain gray: no texture written |
 | Flatten Decals, then Unpack Resources | the flattened texture, renders like the layers |
+| Decal Press's Export OBJ… | the flattened texture, renders like the layers; scene unchanged |
 
 **STL** has no color at all: Blender's binary STL leaves every triangle's attribute bytes at 0,
 there's no color option, and a re-import brings back geometry only (no material, UV map or color
@@ -84,11 +87,13 @@ attribute). Decals, layered or flattened, are lost.
   layered decals correctly.
 - Don't pass a layered file through Netfabb on its way to the printer: its export turns
   transparent labels black.
-- **OBJ:** Flatten Decals and unpack the image first (see [above](#obj-and-stl)); without that
-  the decals don't reach the file. Undo brings the decals back afterwards.
+- **OBJ:** use Decal Press's **Export OBJ…** (see [above](#obj-and-stl)); Blender's own OBJ
+  export leaves the decals out.
 - **STL** carries no color: use 3MF (or OBJ, as above) for anything with decals.
-- **Flatten Decals** (the panel button) bakes the decals in the scene itself: for OBJ and other
-  formats, or to look at the result. Undo brings the decals back.
+- **Flatten Decals** (the panel button) bakes the decals in the scene itself: for another
+  exporter, or to look at the result. Undo brings the decals back.
+- **No flattening** to keep working in Blender, or for programs and printers that read layered
+  3MF (MiniMagics; the 580 through its API, by the owner's report).
 - The Decal Press panel says when an object has decal layers. The 3MF, OBJ and STL export dialogs
   show a note from Decal Press with what will happen to them.
 

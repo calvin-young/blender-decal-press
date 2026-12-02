@@ -3,6 +3,21 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
+## 0.9.0 (2026-12-01)
+
+- **Export OBJ…** in the panel: exports Wavefront OBJ with each part's decals baked into a PNG
+  next to the file, in one step. Blender's own OBJ export leaves decals out (it writes only image
+  files linked straight into Base Color). It flattens copies, so the scene, its decals and the
+  undo history are left as they were, and it works in files that were never saved. The dialog has
+  the OBJ exporter's usual Selected Only, Scale, axes, Apply Modifiers and Triangulated Mesh;
+  materials, UVs and normals are always written, with *Path Mode: Copy*.
+- The panel's flatten controls are now a section, **Older Programs and OBJ**, with *Flatten
+  Decals* and *Export OBJ…* side by side, a line saying flattening isn't needed to keep working in
+  Blender or for programs that read layered 3MF, and a **?** button that opens the README's new
+  [When to flatten](README.md#when-to-flatten) guide.
+- Blender's OBJ export dialog now points to Export OBJ. The notes in the add-on no longer name
+  other programs (the docs do).
+
 ## 0.8.0 (2026-12-01)
 
 - **Place Decal in Object Mode** (#21). Click on a part to place a label at its letter height, or

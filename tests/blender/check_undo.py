@@ -83,8 +83,33 @@ def step8():
                  f"{digest(decals[0]) if decals else None} vs {state['second']}, "
                  f"{[s.material.name for s in o.material_slots if s.material]} vs {state['slots']}")
     state["status"] = state["status"] or (0 if ok else 1)
+def step9():
+    # Export OBJ changes nothing and pushes no undo step: undo after it goes back past the
+    # last real edit, to a clean scene.
+    img = dp.object_decals(bpy.data.objects["Cube"])[0]
+    img.decal_press.text = "Third"
+    with win_override():
+        bpy.ops.ed.undo_push(message="third")
+        state["ids"] = (len(bpy.data.images), len(bpy.data.materials), len(bpy.data.meshes))
+        import tempfile
+        folder = tempfile.mkdtemp(prefix="dp_undo_obj_")
+        print("export", bpy.ops.decal_press.export_obj(filepath=os.path.join(folder, "u.obj")))
+    state["after_export"] = (len(bpy.data.images), len(bpy.data.materials), len(bpy.data.meshes))
+def step10():
+    with win_override():
+        bpy.ops.ed.undo()
+def step11():
+    o = bpy.data.objects["Cube"]
+    decals = dp.object_decals(o)
+    ok = (state["after_export"] == state["ids"] and len(decals) == 1
+          and decals[0].decal_press.text == "Second longer" and digest(decals[0]) == state["second"]
+          and not any("Flattened" in i.name for i in bpy.data.images))
+    print("ok   Export OBJ leaves no data behind, and undo after it is clean" if ok
+          else f"FAIL Export OBJ and undo: ids {state['ids']} -> {state['after_export']}, "
+                 f"{[d.decal_press.text for d in decals]}, {[i.name for i in bpy.data.images]}")
+    state["status"] = state["status"] or (0 if ok else 1)
     bpy.ops.wm.quit_blender()
-steps = [step1, step2, step3, step4, step5, step6, step7, step8]
+steps = [step1, step2, step3, step4, step5, step6, step7, step8, step9, step10, step11]
 def tick():
     try:
         steps.pop(0)()

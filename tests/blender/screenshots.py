@@ -10,7 +10,8 @@ whose userpref.blend has the splash turned off (tests/blender/window.sh does thi
 Sets up synthetic parts (the default 2 mm cube, a 100 mm block with its scale
 not applied, a cylinder and Suzanne without materials), adds text decals with
 the real operator, and saves window screenshots: front and back in Material
-Preview, front in Solid shading, and the Material tab's panel; with MF set to a
+Preview, front in Solid shading, the Material tab's panel (Edit and Object Mode), the Export
+OBJ dialog and Blender's OBJ dialog with Decal Press's note; with MF set to a
 folder containing io_mesh_3mf, also its export dialog with Decal Press's note.
 """
 import os
@@ -113,6 +114,41 @@ STEPS = [
     lambda: shot("material_tab"),
     lambda: edit_mode("Cube.001"),
     lambda: shot("material_tab_edit"),
+]
+
+
+def object_mode():
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.objects.active = bpy.data.objects["Cube"]
+    bpy.data.objects["Cube"].select_set(True)
+
+
+def invoke(op):
+    """Open an export dialog (op: a bpy.ops operator) from the 3D Viewport."""
+    win, a, r = area("VIEW_3D")
+    with bpy.context.temp_override(window=win, area=a, region=r):
+        op("INVOKE_DEFAULT")
+
+
+def close_dialog():
+    win = bpy.context.window_manager.windows[-1]
+    a = next(a for a in win.screen.areas if a.type == "FILE_BROWSER")
+    with bpy.context.temp_override(window=win, area=a):
+        bpy.ops.file.cancel()
+
+
+STEPS += [
+    object_mode,
+    lambda: shot("material_tab_object"),
+    lambda: invoke(bpy.ops.decal_press.export_obj),
+    lambda: None,
+    lambda: shot("export_obj_dialog", -1),
+    close_dialog,
+    lambda: invoke(bpy.ops.wm.obj_export),
+    lambda: None,
+    lambda: scroll_options(),
+    lambda: shot("obj_dialog_note", -1),
+    close_dialog,
 ]
 
 
