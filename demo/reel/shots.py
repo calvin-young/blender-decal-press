@@ -321,7 +321,7 @@ def world_and_lights():
     out = nt.nodes.new("ShaderNodeOutputWorld")
     lp = nt.nodes.new("ShaderNodeLightPath")
     seen = nt.nodes.new("ShaderNodeBackground")
-    seen.inputs["Color"].default_value = (0.30, 0.30, 0.30, 1)
+    seen.inputs["Color"].default_value = (0.0509, 0.0509, 0.0509, 1)  # Blender's default world
     light = nt.nodes.new("ShaderNodeBackground")
     light.inputs["Color"].default_value = (0.36, 0.36, 0.36, 1)
     mix = nt.nodes.new("ShaderNodeMixShader")
@@ -656,6 +656,12 @@ def seg_suitcase():
                     img, _notes = dp.place_decal(bpy.context, best[1], nw)
                 img.decal_press.show_expanded = False
                 placed.append(best[2])
+                # Faked for the film: flatten right away, so no stack of live layers is
+                # ever shown (deep stacks drew wrongly, and Blender allows 8 UV maps).
+                bpy.context.view_layer.objects.active = suz
+                suz.select_set(True)
+                with ov3d():
+                    bpy.ops.decal_press.flatten()
             except Exception as e:  # a sticker that doesn't fit is skipped
                 C.log("sticker skipped:", e)
         yield from wait_shaders()
