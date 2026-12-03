@@ -238,6 +238,30 @@ after = renders(part, "-flat")
 compare("part-c (overlap)", before, after)
 flat_c = structure("part-c", part, [d5, d6])
 
+# 4. Flatten again after more decals (the reel flattens after every sticker): faces that were a
+# plain-color swatch in the first flattened image, under a coarse decal laid out in that image,
+# came out black; the image's unused space was black too.
+part = build("cube", 20)[0]
+part.name = "part-f"
+part.location.x = 240
+part.data.materials.append(body_material())
+d7 = new_decal(part, lambda f: f.normal.y < -0.9, "First")
+d7.decal_press.text_color = (0.1, 0.1, 0.1)
+check_("part-f: first Flatten runs", flatten_op(part) == {"FINISHED"})
+scene.decal_press_new.image = synthetic_picture("coarse")
+new_decal(part, lambda f: f.normal.y < -0.9 or f.normal.z > 0.9, "", kind="IMAGE")
+d8 = new_decal(part, lambda f: f.normal.x > 0.9, "Third")
+d8.decal_press.text_color = (0.1, 0.1, 0.1)
+before = renders(part, "-layers")
+check_("part-f: second Flatten runs", flatten_op(part) == {"FINISHED"})
+after = renders(part, "-flat")
+compare("part-f (flattened twice)", before, after)
+img_f = part.material_slots[0].material.node_tree.nodes["Image Texture"].image
+px_f = np.empty(img_f.size[0] * img_f.size[1] * 4, dtype=np.float32)
+img_f.pixels.foreach_get(px_f)
+black = float((px_f.reshape(-1, 4)[:, :3].max(axis=1) < 0.02).mean())
+check_(f"part-f: no black texels in the flattened image ({black:.2%})", black == 0.0)
+
 # Flatten refuses node setups it can't read, and changes nothing then.
 part = build("cube", 20)[0]
 part.name = "part-d"

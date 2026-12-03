@@ -3,6 +3,14 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
+## Unreleased
+
+- Fixed: **Flatten Decals** on a part that was flattened before could turn faces black (#27):
+  faces that were a single color in the earlier flattened image are now flattened correctly. The
+  flattened image fills its unused space with the part's average color instead of black, packs
+  each UV island on its own (so it no longer grows with every flatten), and blends decal edges
+  with premultiplied alpha as Blender does (no dark rim on magnified decals).
+
 ## 0.9.0 (2026-12-01)
 
 - **Export OBJ…** in the panel: exports Wavefront OBJ with each part's decals baked into a PNG
