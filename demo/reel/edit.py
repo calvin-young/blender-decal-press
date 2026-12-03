@@ -168,7 +168,7 @@ EDIT = Edit(
         seg("c_suitcase"),
         seg("d_bracket", fade_in=0.5),
         seg("e_serial"),
-        seg("f_roundtrip", upto=128, hold=1.6),
+        seg("f_roundtrip"),
         seg("g_camo", fade_in=0.5),
         seg("h_flatten", fade_in=0.4),
         Still(card, 3.5, fade_in=1.0, name="end"),

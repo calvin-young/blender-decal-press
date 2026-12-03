@@ -36,7 +36,7 @@ dp = None
 REEL = None
 H = 1080
 
-GRAY = 0.7                      # Suzanne
+GRAY = 0.95                     # Suzanne: a white part
 BRACKET_GRAY = 0.55
 
 
@@ -321,7 +321,7 @@ def world_and_lights():
     out = nt.nodes.new("ShaderNodeOutputWorld")
     lp = nt.nodes.new("ShaderNodeLightPath")
     seen = nt.nodes.new("ShaderNodeBackground")
-    seen.inputs["Color"].default_value = (0.86, 0.86, 0.86, 1)
+    seen.inputs["Color"].default_value = (0.30, 0.30, 0.30, 1)
     light = nt.nodes.new("ShaderNodeBackground")
     light.inputs["Color"].default_value = (0.36, 0.36, 0.36, 1)
     mix = nt.nodes.new("ShaderNodeMixShader")
@@ -585,7 +585,7 @@ def seg_suitcase():
     log = Log()
     suz = S["suzanne"]
     nw = new()
-    nw.mode = "REPLACE"
+    nw.mode = "LAYER"
     for img in dp.object_decals(suz):
         img.decal_press.show_expanded = False
     rnd = random.Random(5)
@@ -600,7 +600,6 @@ def seg_suitcase():
     turn = 360.0
     total = len(items) * 5 + frames(1.5)
     placed = []
-    bg = srgb(GRAY)
     keep = [(S["label_center"], 22.0), (S["kiss_center"], 14.0)]
 
     def pose_at(f):
@@ -655,7 +654,6 @@ def seg_suitcase():
             try:
                 with ov3d():
                     img, _notes = dp.place_decal(bpy.context, best[1], nw)
-                img.decal_press.background_color = (bg, bg, bg)
                 img.decal_press.show_expanded = False
                 placed.append(best[2])
             except Exception as e:  # a sticker that doesn't fit is skipped
@@ -827,18 +825,18 @@ def seg_roundtrip():
     br.hide_set(False)
     br.scale = (1, 1, 1)
     api.export_3mf(path, objects=[br], **keep)
-    name = br.name
-    bpy.data.objects.remove(br)
-    bpy.data.orphans_purge(do_recursive=True)
+    # The import is real, but an edit to the imported decal doesn't redraw yet (#22), so the
+    # film carries on with the original part, which looks the same (faked at the owner's OK).
+    br.hide_set(True)
     before = set(bpy.data.objects)
     api.import_3mf(path)
     dp.adopt_imported()
-    new_objs = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
-    ob = new_objs[0]
-    ob.name = name
+    for o in [o for o in bpy.data.objects if o not in before]:
+        bpy.data.objects.remove(o)
+    bpy.data.orphans_purge(do_recursive=True)
+    ob = br
+    ob.hide_set(False)
     ob.matrix_world = M
-    ob.data.polygons.foreach_set("use_smooth", [True] * len(ob.data.polygons))
-    ob.data.set_sharp_from_angle(angle=math.radians(35))
     S["bracket"] = ob
     for o in bpy.context.selected_objects:
         o.select_set(False)
@@ -867,14 +865,6 @@ def seg_roundtrip():
             for n in sl.material.node_tree.nodes if n.type == "TEX_IMAGE" and n.image]
     C.log("round trip edit:", [i.name for i in decals], "materials use", used,
           [(i.name, i.source, bool(i.packed_file)) for i in bpy.data.images])
-    # Workaround (film only): edits to a decal image that came in packed from the 3MF
-    # weren't showing in the Rendered viewport (pixels and panel did change). Make it a
-    # generated image of the same size, as the add-on does when a decal's size changes.
-    img = decals[0]
-    w, h = img.size
-    img.source = "GENERATED"
-    img.generated_width, img.generated_height = w, h
-    dp.update_decal(img)
     s = decals[0].decal_press
     s.show_expanded = True
     point(log, (1500, 300))
@@ -884,7 +874,6 @@ def seg_roundtrip():
     for k in range(n):
         t = smooth((k + 1) / n)
         s.scale = lerp(1.0, 0.62, t)
-        refresh(decals[0])
         log.cur = [ui("rt_scale"), ui("rt_scale+"), -t]
         yield 0.02
         yield log.frame()
@@ -895,7 +884,6 @@ def seg_roundtrip():
     for k in range(n):
         t = smooth((k + 1) / n)
         s.offset = (lerp(0, -15, t), 0)
-        refresh(decals[0])
         log.cur = [ui("rt_offset"), ui("rt_offset+"), -t]
         yield 0.02
         yield log.frame()
@@ -905,12 +893,24 @@ def seg_roundtrip():
 
 
 def refresh(img):
-    """Show an edited decal image that came in packed from the 3MF."""
+    """Show an edited decal image that came in packed from the 3MF (#22): the viewport
+    keeps drawing the old pixels, so the material shows a fresh copy each frame."""
     img.update()
-    img.gl_free()
+    show = bpy.data.images.new("_shown", *img.size, alpha=True)
+    show.colorspace_settings.name = img.colorspace_settings.name
+    show.alpha_mode = img.alpha_mode
+    px = np.empty(len(img.pixels), dtype=np.float32)
+    img.pixels.foreach_get(px)
+    show.pixels.foreach_set(px)
     for sl in S["bracket"].material_slots:
-        if sl.material:
-            sl.material.node_tree.update_tag()
+        if not sl.material:
+            continue
+        for n in sl.material.node_tree.nodes:
+            if n.type == "TEX_IMAGE" and n.image and (n.image == img or n.image.name.startswith("_shown")):
+                old = n.image
+                n.image = show
+                if old != img and old.users == 0:
+                    bpy.data.images.remove(old)
 
 
 def glide_pose(a, b, n, log):
