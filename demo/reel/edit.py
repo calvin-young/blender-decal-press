@@ -44,6 +44,7 @@ UI = {
     "ho_kind_image": (1818, 325),
     "ho_place_btn2": (1750, 377),
     "flatten_btn": (720, 310),
+    "tex_scale": (1740, 171),
 }
 DRAG = 46     # how far the pointer moves along a dragged field
 
@@ -180,10 +181,11 @@ EDIT = Edit(
         Caption("Image decals too", "", "white", "b_kiss", 0.3),
         Caption("As many as you like", "", "white", "c_suitcase", 0.5),
         Caption("Exact placement in Edit Mode", "On the faces you select", "white", "d_bracket", 0.8),
-        Caption("Serial numbers", "One label per part", "white", "e_serial", 0.5),
+        Caption("Serial numbers", "One label per part", "white", "e_serial", 0.5, "e_serial", 2.6),
+        Caption("A QR code that links to the part in your MES", "Numbered with its serial, automatically", "white", "e_serial", 2.9),
         Caption("Still editable after a 3MF round trip", "Exported and imported again, it comes back as a decal", "white", "f_roundtrip", 1.4),
         Caption("Over an existing texture", "Decals layer on top of the part's own texture", "white", "g_camo", 0.8),
-        Caption("Change the texture underneath", "The decals stay as they are", "white", "g2_retexture", 0.4),
+        Caption("Adjust the texture underneath", "The decals stay as they are", "white", "g2_retexture", 0.4),
         Caption("Flatten: one image per part", "Needed for Autodesk Netfabb and HP SmartStream;"
                 " not needed for Materialise Magics", "white", "h_flatten", 3.4),
     ],

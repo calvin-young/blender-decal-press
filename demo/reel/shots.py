@@ -271,44 +271,52 @@ def label_face(me):
     return best
 
 
-def bake_camo(ob, name, offset=(0, 0, 0), scale=0.022, size=2048):
-    """A four-tone grayscale camo from 3D noise (Object coordinates, mm), baked through ob's UV
-    map into a packed image."""
+_NOISE = np.random.default_rng(7).random(4096).astype(np.float32)
+CAMO_TONES = (62, 104, 140, 178)
+CAMO_STEPS = (0.43, 0.514, 0.603)  # noise levels between the tones (30/55/80 % at scale 1)
+
+
+def vnoise(p):
+    """Smooth 3D value noise in [0, 1] at points p (n, 3)."""
+    i = np.floor(p).astype(np.int64)
+    f = p - i
+    f = f * f * (3 - 2 * f)
+    out = 0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                h = ((i[:, 0] + dx) * 73856093 ^ (i[:, 1] + dy) * 19349663
+                     ^ (i[:, 2] + dz) * 83492791) & 4095
+                w = ((f[:, 0] if dx else 1 - f[:, 0]) * (f[:, 1] if dy else 1 - f[:, 1])
+                     * (f[:, 2] if dz else 1 - f[:, 2]))
+                out = out + _NOISE[h] * w
+    return out
+
+
+def bake_positions(ob, size=1024):
+    """Each texel's point on ob (object space, mm) through its UV map, from a Cycles bake;
+    (positions (n, 3), texel mask) so the camo can be recomputed in numpy on every frame."""
     sc = bpy.context.scene
     engine = sc.render.engine
     sc.render.engine = "CYCLES"
     sc.cycles.samples = 1
     sc.cycles.device = "CPU"
-    img = bpy.data.images.new(name, size, size, alpha=False)
-    m = bpy.data.materials.new("camo-bake")
+    img = bpy.data.images.new("_positions", size, size, alpha=True, float_buffer=True)
+    img.colorspace_settings.name = "Non-Color"
+    m = bpy.data.materials.new("positions-bake")
     m.use_nodes = True
     nt = m.node_tree
     nt.nodes.clear()
     tc = nt.nodes.new("ShaderNodeTexCoord")
-    mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Location"].default_value = offset
-    noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = scale
-    noise.inputs["Detail"].default_value = 3.0
-    noise.inputs["Roughness"].default_value = 0.45
-    noise.inputs["Distortion"].default_value = 0.6
-    ramp = nt.nodes.new("ShaderNodeValToRGB")
-    cr = ramp.color_ramp
-    cr.interpolation = "CONSTANT"
-    tones = [(0.0, 62), (0.44, 104), (0.5, 140), (0.57, 178)]
-    while len(cr.elements) < len(tones):
-        cr.elements.new(0.5)
-    for el, (pos, g) in zip(cr.elements, tones):
-        el.position = pos
-        el.color = (lin(g / 255),) * 3 + (1,)
+    mp = nt.nodes.new("ShaderNodeMapping")  # mm -> 0..1 so nothing is clipped
+    mp.inputs["Location"].default_value = (0.5, 0.5, 0.5)
+    mp.inputs["Scale"].default_value = (1 / 200,) * 3
     em = nt.nodes.new("ShaderNodeEmission")
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.image = img
     nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
-    nt.links.new(mp.outputs["Vector"], noise.inputs["Vector"])
-    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
-    nt.links.new(ramp.outputs["Color"], em.inputs["Color"])
+    nt.links.new(mp.outputs["Vector"], em.inputs["Color"])
     nt.links.new(em.outputs[0], out.inputs[0])
     nt.nodes.active = tex
     old = list(ob.data.materials)
@@ -316,21 +324,40 @@ def bake_camo(ob, name, offset=(0, 0, 0), scale=0.022, size=2048):
     ob.data.materials.append(m)
     with C.override(active_object=ob, object=ob, selected_objects=[ob],
                     selected_editable_objects=[ob]):
-        bpy.ops.object.bake(type="EMIT", margin=512, use_clear=True)
+        bpy.ops.object.bake(type="EMIT", margin=24, use_clear=True)
     ob.data.materials.clear()
     for mm in old:
         ob.data.materials.append(mm)
     bpy.data.materials.remove(m)
     sc.render.engine = engine
-    # Space no face reads (beyond the bake's margin) gets a camo tone, not black, since the
-    # image is shown in the Image Editor.
-    px = np.empty(len(img.pixels), dtype=np.float32)
+    px = np.empty(size * size * 4, dtype=np.float32)
     img.pixels.foreach_get(px)
+    bpy.data.images.remove(img)
     px = px.reshape(-1, 4)
-    px[px[:, :3].max(axis=1) < 0.01, :3] = lin(104 / 255)
-    img.pixels.foreach_set(px.ravel())
-    img.pack()
-    return img
+    mask = px[:, :3].max(axis=1) > 1e-4
+    return (px[mask, :3] - 0.5) * 200, mask
+
+
+def camo_pixels(scale=1.0):
+    """The four-tone camo as RGBA pixels for the camo image, Mapping-style scale (bigger:
+    smaller blobs). Texels no face reads are a camo tone."""
+    pos, mask = S["camo_pos"]
+    p = pos.astype(np.float32) * (scale / 28.0)
+    warp = np.stack([vnoise(p * 0.7 + o) for o in (11.3, 27.1, 41.7)], 1) - 0.5
+    p = p + warp * 1.2
+    v = vnoise(p) * 0.6 + vnoise(p * 2.1 + 5.0) * 0.3 + vnoise(p * 4.3 + 9.0) * 0.1
+    tone = np.array(CAMO_TONES, dtype=np.float32) / 255  # stored sRGB values
+    g = tone[np.searchsorted(np.array(CAMO_STEPS, dtype=np.float32), v)]
+    out = np.ones((len(mask), 4), dtype=np.float32)
+    out[:, :3] = tone[1]
+    out[mask, :3] = g[:, None]
+    return out.ravel()
+
+
+def set_camo(scale):
+    img = bpy.data.images["camo"]
+    img.pixels.foreach_set(camo_pixels(scale))
+    img.update()
 
 
 def make_housing():
@@ -354,11 +381,10 @@ def make_housing():
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.01)
         bpy.ops.object.mode_set(mode="OBJECT")
-    camo = bake_camo(ob, "camo")
-    other = bake_camo(ob, "camo-b", offset=(61, -37, 23), scale=0.03)
-    S["camo_b_px"] = np.empty(len(other.pixels), dtype=np.float32)
-    other.pixels.foreach_get(S["camo_b_px"])  # the pattern the retexture shot fades to
-    bpy.data.images.remove(other)
+    S["camo_pos"] = bake_positions(ob)
+    camo = bpy.data.images.new("camo", 1024, 1024, alpha=False)
+    camo.pixels.foreach_set(camo_pixels(1.0))
+    camo.pack()
     m = bpy.data.materials.new("camo")
     m.use_nodes = True
     nt = m.node_tree
@@ -871,7 +897,7 @@ def seg_serial():
             yield log.frame()
         copies.append(ob)
     S["copies"] = copies
-    yield from hold(log, frames(1.2))
+    yield from hold(log, frames(2.6))
     log.save("e_serial")
 
 
@@ -1090,26 +1116,80 @@ def seg_camo():
     log.save("g_camo")
 
 
+class REEL_PT_mapping(bpy.types.Panel):
+    """Faked for the film: a Mapping Scale for the part's texture, in a Texture tab."""
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Texture"
+    bl_label = "Mapping"
+
+    def draw(self, context):
+        col = self.layout.column()
+        col.label(text="camo", icon="TEXTURE")
+        col.prop(context.scene, "reel_tex_scale", text="Scale")
+
+
+def side_tab(name):
+    for a in C.win().screen.areas:
+        if a.type == "VIEW_3D":
+            for r in a.regions:
+                if r.type == "UI":
+                    try:
+                        r.active_panel_category = name
+                    except TypeError as e:
+                        C.log("tab:", e)
+
+
 def seg_retexture():
-    """The part's own texture changes underneath; the decals stay as they are."""
+    """Drag the part texture's Mapping Scale: the camo changes live under the decals."""
     log = Log()
-    log.cur = None
-    img = bpy.data.images["camo"]
-    a = np.empty(len(img.pixels), dtype=np.float32)
-    img.pixels.foreach_get(a)
-    b = S["camo_b_px"]
+    bpy.types.Scene.reel_tex_scale = bpy.props.FloatProperty(default=1.0, min=0.1, max=10.0)
+    bpy.utils.register_class(REEL_PT_mapping)
+    sc = bpy.context.scene
+    sc.reel_tex_scale = 1.0
+    yield 0.2
+    side_tab("Texture")
+    yield 0.3
     start = Pose.current()
     end = orbit((-372, 0, 4), 240, 78, -14)
-    n_total = frames(4.6)
-    fade0, fade1 = frames(1.2), frames(2.6)
-    for f in range(n_total):
-        start.lerp(end, smooth((f + 1) / n_total)).apply()
-        if fade0 <= f <= fade1:
-            t = smooth((f - fade0) / (fade1 - fade0))
-            img.pixels.foreach_set(a * (1 - t) + b * t)
-            img.update()
-            yield 0.02
+    n_total = frames(6.0)
+    f = 0
+
+    def pose():
+        start.lerp(end, smooth(min(1.0, f / n_total))).apply()
+
+    point(log, (1500, 300))
+    for _ in range(frames(0.4)):
+        pose()
+        f += 1
         yield log.frame()
+    for k in range(frames(0.6)):
+        t = smoother((k + 1) / frames(0.6))
+        log.cur = [img_px((1500, 300)), ui("tex_scale"), t]
+        pose()
+        f += 1
+        yield log.frame()
+    click(log, 99)
+    # (pointer offset, scale): drag right to 1.8, left to 0.7, settle at 1.25
+    keys = [(0.0, 1.0), (1.0, 1.8), (-1.2, 0.7), (0.5, 1.25)]
+    for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+        n = frames(1.1)
+        for k in range(n):
+            u = smooth((k + 1) / n)
+            sc.reel_tex_scale = round(lerp(v0, v1, u), 2)
+            set_camo(sc.reel_tex_scale)
+            log.cur = [ui("tex_scale"), ui("tex_scale+"), lerp(t0, t1, u)]
+            pose()
+            f += 1
+            yield 0.02
+            yield log.frame()
+    log.click = 0
+    while f < n_total:
+        pose()
+        f += 1
+        yield log.frame()
+    bpy.utils.unregister_class(REEL_PT_mapping)
+    side_tab("Decal")
     log.save("g2_retexture")
 
 
