@@ -52,6 +52,7 @@ UV_MAP_LIMIT = 8  # Blender's limit per mesh
 MEASURE_SIZE = 200  # font size used to measure the ink box
 BASE_KEY = "decal_press_base"  # material custom property: the material it was copied from
 MADE_KEY = "decal_press_made"  # material custom property: made by Decal Press
+WHITE_KEY = "decal_press_white"  # material custom property: White, for faces without a material
 
 # Bundled default: Nunito ExtraBold (SIL Open Font License, see fonts/OFL.txt),
 # a static instance of the Nunito variable font at weight 800.
@@ -587,12 +588,13 @@ def _free_layer_uv(obj):
 def layered_copy(base, img, uv_map):
     """A copy of base with img blended over its Base Color through uv_map."""
     if base is None:
-        mat = _new_material("Material")
-    else:
-        mat = base.copy()
-        mat[BASE_KEY] = mat.get(BASE_KEY) or base
+        base = white_material()  # faces without a material print white (DECISIONS D-020)
+    mat = base.copy()
+    mat[BASE_KEY] = mat.get(BASE_KEY) or base
+    if WHITE_KEY in mat:
+        del mat[WHITE_KEY]
     mat[MADE_KEY] = True
-    mat.name = f"{(base.name if base else 'Material')}+{img.name}"
+    mat.name = f"{base.name}+{img.name}"
     nt = mat.node_tree
     bsdf = _principled(mat)
     sock = bsdf.inputs["Base Color"]
@@ -683,6 +685,29 @@ def _slot_index(obj, mat):
     return len(obj.material_slots) - 1
 
 
+def white_material():
+    """Decal Press's White material, for faces that had no material (made once per file)."""
+    mat = next((m for m in bpy.data.materials if m.get(WHITE_KEY) and not m.library), None)
+    if mat is None:
+        mat = _new_material("White")
+        _principled(mat).inputs["Base Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+        mat.diffuse_color = (1.0, 1.0, 1.0, 1.0)
+        mat[WHITE_KEY] = True
+    return mat
+
+
+def _restore_empty_slots(obj):
+    """Give the White slots of obj back their empty material once it has no decals left."""
+    if object_decals(obj):
+        return
+    for slot in obj.material_slots:
+        mat = slot.material
+        if mat is not None and mat.get(WHITE_KEY):
+            slot.material = None
+            if mat.users == 0:
+                bpy.data.materials.remove(mat)
+
+
 def _prepare_slots(obj):
     """Give every face a real material slot before decal slots are added.
 
@@ -692,6 +717,11 @@ def _prepare_slots(obj):
     """
     if not obj.material_slots:
         obj.data.materials.append(None)
+    # A part without a material prints white once it has a decal, on every face, in
+    # the layers and flattened alike (Calvin, 2026-12-02; DECISIONS D-020).
+    for slot in obj.material_slots:
+        if slot.material is None:
+            slot.material = white_material()
     last = len(obj.material_slots) - 1
     if obj.mode != "EDIT":
         me = obj.data
@@ -2207,6 +2237,8 @@ class DECALPRESS_OT_remove(_DecalOperator, bpy.types.Operator):
             if mat.users == 0:
                 bpy.data.materials.remove(mat)
         s.is_decal = False  # out of the objects' 3MF metadata even if the image stays
+        for obj in objects:
+            _restore_empty_slots(obj)
         sync_metadata(objects)
         if img.users == 0:
             bpy.data.images.remove(img)
@@ -2250,7 +2282,7 @@ result. Undo brings the decals back"""
                 problems.append(f"{obj.name}: {err}")
                 continue
             for mat in result.old_materials:
-                if mat.users == 0 and (MADE_KEY in mat or BASE_KEY in mat):
+                if mat.users == 0 and (MADE_KEY in mat or BASE_KEY in mat or WHITE_KEY in mat):
                     bpy.data.materials.remove(mat)
             _batches.pop(obj.name, None)
             sync_metadata([o for o in bpy.data.objects if o.data == obj.data])

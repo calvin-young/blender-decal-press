@@ -311,6 +311,42 @@ def sequences():
     bpy.ops.object.mode_set(mode="OBJECT")
     checks.append(("remove in Edit Mode leaves no leftovers", tidy(obj)))
 
+    # A part without a material turns White on every face once it has a decal, and gets its
+    # empty slot back when the last decal goes (Calvin, 2026-12-02; DECISIONS D-020).
+    def white(m):
+        bsdf = m and next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        return bool(m and m.get(dp.WHITE_KEY) and bsdf
+                    and tuple(bsdf.inputs["Base Color"].default_value[:3]) == (1.0, 1.0, 1.0))
+
+    clear()
+    obj, _ = build("cube", 20)  # no material slots at all
+    _, a, _ = add_decal(obj, front, "White")
+    mats = [sl.material for sl in obj.material_slots]
+    decal_mat = dp.decal_materials(a)[0] if a else None
+    checks.append(("a part without a material turns White on every face, decal over White",
+                   len(mats) == 2 and white(mats[0]) and decal_mat == mats[1]
+                   and decal_mat.get(dp.BASE_KEY) == mats[0]
+                   and sum(p.material_index == 0 for p in obj.data.polygons) == 5))
+    remove(obj, a)
+    checks.append(("removing its decal gives back the empty slot, no White left",
+                   [sl.material for sl in obj.material_slots] == [None]
+                   and not [m for m in bpy.data.materials if dp.WHITE_KEY in m] and tidy(obj)))
+
+    clear()
+    obj, _ = build("cube", 20)  # an empty slot on some faces, Body on the others
+    obj.data.materials.append(None)
+    obj.data.materials.append(body_material())
+    for p in obj.data.polygons:
+        p.material_index = 1 if p.normal.z > 0.9 else 0
+    _, a, _ = add_decal(obj, front, "Half")
+    mats = [sl.material for sl in obj.material_slots]
+    checks.append(("only the faces without a material turn White",
+                   white(mats[0]) and mats[1].name == "Body" and not mats[1].get(dp.WHITE_KEY)))
+    remove(obj, a)
+    checks.append(("and get their empty slot back on Remove",
+                   [sl.material.name if sl.material else None for sl in obj.material_slots]
+                   == [None, "Body"]))
+
     shorts, letters = [], []
     for size in (2, 200):
         clear()

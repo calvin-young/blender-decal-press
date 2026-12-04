@@ -75,8 +75,13 @@ clear()
 obj, _ = build("cube", 20)
 add_decal(obj, front, "No material")
 model, textures, pids, multi = export("no_material")
-check_("on an object without a material, only the decal's triangles carry it",
-       len(multi) == 1 and pids == {multi[0]: 2})
+check_("on an object without a material, the decal's 2 triangles are layered",
+       len(multi) == 1 and pids.get(multi[0]) == 2)
+check_("... over white, and every other triangle is White too (D-020)",
+       re.search(r'<(?:\w+:)?color color="#FFFFFF', model) is not None
+       and re.search(r'<(?:\w+:)?base name="White" displaycolor="#FFFFFF', model) is not None
+       and sum(pids.values()) + len(re.findall(r'<(?:\w+:)?triangle (?![^>]*pid=)', model)) == 12
+       and re.search(r'<(?:\w+:)?object [^>]*pid="\d+"', model) is not None)
 
 clear()
 obj, _ = build("dense_cube", 20)
