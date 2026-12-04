@@ -10,7 +10,7 @@ For example, a copy of the fork's test-all-prs branch:
 
 Checks the 3MF's XML: a layered decal is a <multiproperties> group (base color + texture)
 on exactly the decal's triangles, clipped outside the image (tilestyle none), with its PNG
-in the package; a Replace decal is a plain texture. Exits with status 1 on any failure.
+in the package; a part without a material is white. Exits with status 1 on any failure.
 """
 import os
 import re
@@ -92,14 +92,6 @@ model, textures, pids, multi = export("overlap")
 check_("overlapping decals export as two groups, 64 triangles each, with both textures",
        len(multi) == 2 and all(pids.get(m) == 64 for m in multi) and len(textures) == 2)
 
-clear()
-obj, _ = build("cube", 20)
-obj.data.materials.append(body_material())
-bpy.context.scene.decal_press_new.mode = "REPLACE"
-add_decal(obj, front, "Replace")
-bpy.context.scene.decal_press_new.mode = "LAYER"
-model, textures, pids, multi = export("replace")
-check_("a Replace decal exports as a plain texture", not multi and len(textures) == 1)
 
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(failed)} failing checks")

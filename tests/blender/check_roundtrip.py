@@ -183,16 +183,6 @@ def make_image():
     return img
 
 
-def make_replace():
-    scene.decal_press_new.mode = "REPLACE"
-    try:
-        obj, _ = build("cube", 20)
-        obj.data.materials.append(body_material())
-        return add_decal(obj, front, "Swap")[1]
-    finally:
-        scene.decal_press_new.mode = "LAYER"
-
-
 # Text decal: content, placement and look edits.
 r = roundtrip_case("text decal", make_text,
                    [("text", "Hello 7"), ("offset", (1.5, -0.5)), ("text_color", (0.1, 0.4, 0.9))])
@@ -217,14 +207,6 @@ if r:
            src is not None and not src.decal_press.is_decal and src.name.startswith("logo")
            and not img.decal_press.use_key and abs(src.size[0] / src.size[1] - 2.0) < 0.1,
            src and tuple(src.size))
-
-# Replace Material decal.
-r = roundtrip_case("replace decal", make_replace, [("text", "Swap 2"), ("background_color",
-                                                                          (1.0, 0.9, 0.2))])
-if r:
-    obj, img, _ = r
-    check_("replace decal: still Replace, opaque", img.decal_press.mode == "REPLACE"
-           and pixels(img)[..., 3].min() > 0.99)
 
 def make_placed():
     """A decal placed in Object Mode (Place Decal) on a turned, moved, scaled part."""

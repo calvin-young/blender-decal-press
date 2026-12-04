@@ -4,7 +4,7 @@
 
 [MF=<folder containing io_mesh_3mf>] blender -b --factory-startup --python tests/blender/check_flatten.py
 
-Synthetic parts: a cube with a text, an image and a Replace decal; a cube with a texture of its own
+Synthetic parts: a cube with two text decals and an image decal; a cube with a texture of its own
 and a text decal; a plate with two overlapping decals. Each is rendered (EEVEE, front, top and side)
 with its layers, flattened, and rendered again: the renders must match within a small tolerance.
 Then checks that one image, one material and one UV map are left, no decal, no dp:decals entry and
@@ -40,13 +40,9 @@ def check_(name, ok, detail=""):
     print(f"{'ok  ' if ok else 'FAIL'} {name}{'' if ok or not detail else ': ' + str(detail)}")
 
 
-def new_decal(obj, pick, text, kind="TEXT", mode="LAYER"):
+def new_decal(obj, pick, text, kind="TEXT"):
     before = {i.name for i in bpy.data.images if i.decal_press.is_decal}
-    scene.decal_press_new.mode = mode
-    try:
-        res = add_decal(obj, pick, text, kind)[0]
-    finally:
-        scene.decal_press_new.mode = "LAYER"
+    res = add_decal(obj, pick, text, kind)[0]
     assert res == {"FINISHED"}, res
     return next(i for i in bpy.data.images if i.decal_press.is_decal and i.name not in before)
 
@@ -190,7 +186,7 @@ def structure(label, obj, decal_images):
 scene = bpy.context.scene
 setup_render()
 
-# 1. Text, image and Replace decals on one part.
+# 1. Text and image decals on one part.
 part = build("cube", 20)[0]
 part.name = "part-a"
 part.data.materials.append(body_material())
@@ -199,7 +195,7 @@ scene.decal_press_new.image = synthetic_picture()
 d2 = new_decal(part, lambda f: f.normal.z > 0.9, "", kind="IMAGE")
 d2.decal_press.use_key = True
 d2.decal_press.key_color = (1.0, 1.0, 1.0)
-d3 = new_decal(part, lambda f: f.normal.x > 0.9, "Swap", mode="REPLACE")
+d3 = new_decal(part, lambda f: f.normal.x > 0.9, "Swap")
 check_("part-a: has dp:decals before", dp.META_NAME in part)
 check_("part-a: has_layers sees the layers", flatten.has_layers(part)
        and dp.layered_parts([part]) == [part])

@@ -4,7 +4,7 @@
 
 blender -b --factory-startup --python tests/blender/check_obj.py
 
-Synthetic parts in a file that was never saved: a cube with a text, an image and a Replace decal;
+Synthetic parts in a file that was never saved: a cube with two text decals and an image decal;
 a cube with a texture of its own and a text decal; a linked duplicate; a part without decals.
 Exports with Decal Press's Export OBJ and checks the .mtl (one map_Kd per decal part, a PNG next to
 the .obj with no space in its name), that the scene is unchanged (materials, UV maps, mesh names,
@@ -64,7 +64,7 @@ scene.decal_press_new.image = synthetic_picture()
 d2 = new_decal(part_a, lambda f: f.normal.z > 0.9, "", kind="IMAGE")
 d2.decal_press.use_key = True
 d2.decal_press.key_color = (1.0, 1.0, 1.0)
-new_decal(part_a, lambda f: f.normal.x > 0.9, "Swap", mode="REPLACE")
+new_decal(part_a, lambda f: f.normal.x > 0.9, "Swap")
 
 part_b = build("cube", 20)[0]
 part_b.name = "part-b"

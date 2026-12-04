@@ -6,10 +6,9 @@
 By default a decal is a texture layer over the face's own material: a copy of
 that material gets a Mix node (factor = the decal's alpha) in front of the
 Principled BSDF Base Color, reading the decal through its own UV map. That is
-the pattern blender-3mf-io exports as a layered 3MF (multiproperties). The
-"Replace Material" mode gives the faces an opaque material of their own
-instead. Flatten Decals (flatten.py) bakes every layer of a part into one
-texture, for programs that show only one layer of a layered 3MF.
+the pattern blender-3mf-io exports as a layered 3MF (multiproperties). Flatten
+Decals (flatten.py) bakes every layer of a part into one texture, for programs
+that show only one layer of a layered 3MF.
 
 Each decal is its own image, packed into the .blend. Its settings live on that
 image and the image is redrawn whenever a setting changes.
@@ -335,17 +334,13 @@ def decal_pixels(s):
         rgba = _text_pixels(s, ppm)
     if canvas:
         rgba = _compose(rgba, ppm, s, canvas)
-    if s.mode == "REPLACE":
-        a = rgba[..., 3:4]
-        rgba[..., :3] = np.array(s.background_color, dtype=np.float32) * (1 - a) + rgba[..., :3] * a
-        rgba[..., 3] = 1.0
     return rgba
 
 
 def _drawn_with(s):
     """Everything that changes a decal's pixels."""
-    return (s.kind, s.mode, s.text, tuple(s.text_color), tuple(s.background_color),
-            s.font_path, round(s.margin, 6), s.source.name if s.source else "", s.use_key,
+    return (s.kind, s.text, tuple(s.text_color), s.font_path, round(s.margin, 6),
+            s.source.name if s.source else "", s.use_key,
             tuple(s.key_color), round(s.key_tolerance, 6), round(s.key_softness, 6),
             round(s.width_mm, 6), round(s.height_mm, 6), tuple(round(c, 6) for c in s.canvas))
 
@@ -370,22 +365,13 @@ def update_decal(img):
     img.update()
     _hashes.pop(img.session_uid, None)
     for mat in decal_materials(img):
-        if s.mode == "REPLACE":
-            mat.diffuse_color = (*(_lin(c) for c in s.background_color), 1.0)
-            mat.name = img.name
-        else:
-            mat.name = "+".join([_base_name(mat)] + [n.image.name for n in decal_nodes(mat)])
+        mat.name = "+".join([_base_name(mat)] + [n.image.name for n in decal_nodes(mat)])
     sync_metadata(decal_objects(img))
 
 
 def _base_name(mat):
     base = mat.get(BASE_KEY)
     return base.name if isinstance(base, bpy.types.Material) else "Material"
-
-
-def _lin(c):
-    """sRGB to scene-linear, one channel."""
-    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
 def _on_change(self, context):
@@ -425,24 +411,16 @@ FITS = [("CLEAR", "Clear Area",
          "Fit the decal to the rectangle around the faces", 1)]
 SIZES = [("FILL", "Fill", "As big as the faces allow, then Scale", 0),
          ("HEIGHT", "Letter Height", "Capital letters this tall, in mm", 1)]
-MODES = [("LAYER", "Layer over Material",
-          "Blend the decal over the face's own material (layered 3MF; not for Netfabb)", 0),
-         ("REPLACE", "Replace Material",
-          "Give the faces an opaque material with the decal on a background color", 1)]
 
 
 class DecalSettings(bpy.types.PropertyGroup):
     """Stored on the decal's image."""
     is_decal: BoolProperty(default=False)
     kind: EnumProperty(items=KINDS, default="TEXT")
-    mode: EnumProperty(items=MODES, default="LAYER")
     text: StringProperty(name="Text", default="", update=_on_content)
     text_color: FloatVectorProperty(
         name="Color", subtype="COLOR_GAMMA", size=3, min=0, max=1,
         default=(0.0, 0.0, 0.0), update=_on_change)
-    background_color: FloatVectorProperty(
-        name="Background", subtype="COLOR_GAMMA", size=3, min=0, max=1,
-        default=(1.0, 1.0, 1.0), update=_on_change)
     font_path: StringProperty(
         name="Font", subtype="FILE_PATH", update=_on_content,
         description="TTF/OTF font file. Empty uses the default font from the add-on preferences")
@@ -501,7 +479,6 @@ class DecalSettings(bpy.types.PropertyGroup):
 class NewDecalSettings(bpy.types.PropertyGroup):
     """What the next Add Decal creates (on the scene)."""
     kind: EnumProperty(items=KINDS, default="TEXT")
-    mode: EnumProperty(items=MODES, default="LAYER")
     text: StringProperty(name="Text", default="Label")
     image: PointerProperty(name="Image", type=bpy.types.Image, poll=_not_decal)
     letter_height: FloatProperty(
@@ -621,19 +598,6 @@ def layered_copy(base, img, uv_map):
     return mat
 
 
-def replace_material(img):
-    mat = _new_material(img.name)
-    mat[MADE_KEY] = True
-    nt = mat.node_tree
-    bsdf = _principled(mat)
-    tex = nt.nodes.new("ShaderNodeTexImage")
-    tex.image = img
-    tex.extension = "EXTEND"
-    tex.location = bsdf.location + Vector((-320, 0))
-    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    return mat
-
-
 def remove_from_material(mat, img):
     """Unhook img's layer from mat. True when no decal is left in mat."""
     nt = mat.node_tree
@@ -654,24 +618,6 @@ def remove_from_material(mat, img):
         if uvn and uvn.type == "UVMAP" and not uvn.outputs[0].is_linked:
             nt.nodes.remove(uvn)
     return not decal_nodes(mat)
-
-
-def _base_color(mat):
-    """sRGB background for a Replace Material decal on faces using mat, or None.
-
-    The Principled Base Color when it's a plain color, else the material's
-    viewport (diffuse) color.
-    """
-    if mat is None:
-        return None
-    if mat.node_tree:
-        for n in mat.node_tree.nodes:
-            if n.type == "BSDF_PRINCIPLED":
-                sock = n.inputs["Base Color"]
-                if not sock.is_linked:
-                    return tuple(_srgb(c) for c in sock.default_value[:3])
-                break
-    return tuple(_srgb(c) for c in mat.diffuse_color[:3])
 
 
 # ---------------------------------------------------------------------------
@@ -1248,8 +1194,8 @@ def object_decals(obj):
 def decals_on(obj):
     """The decals shown on obj, for other add-ons (e.g. an export check).
 
-    A list of dicts: name, kind ("TEXT" or "IMAGE"), text, mode ("LAYER" or
-    "REPLACE"), width_mm, height_mm, letter_mm (0 for images), and problems: a
+    A list of dicts: name, kind ("TEXT" or "IMAGE"), text, width_mm, height_mm,
+    letter_mm (0 for images), and problems: a
     list of short strings ("letters under 2 mm", "moved off its faces").
     Other add-ons find it through the add-on's module, e.g.
     ``sys.modules["bl_ext.user_default.decal_press"].decals_on(obj)``.
@@ -1263,7 +1209,7 @@ def decals_on(obj):
         if s.off_faces:
             problems.append("moved off its faces")
         out.append({"name": img.name, "kind": s.kind, "text": s.text if s.kind == "TEXT" else "",
-                    "mode": s.mode, "width_mm": s.width_mm, "height_mm": s.height_mm,
+                    "width_mm": s.width_mm, "height_mm": s.height_mm,
                     "letter_mm": s.letter_mm if s.kind == "TEXT" else 0.0,
                     "problems": problems})
     return out
@@ -1500,6 +1446,8 @@ def _adopt(obj, img, entry):
         except (TypeError, ValueError, AttributeError):
             pass
     s.font_path = _find_font(s.font_path)
+    if (entry.get("settings") or {}).get("mode") == "REPLACE":
+        s["mode"] = LEGACY_REPLACE  # from 0.9.0 or earlier: converted by adopt_imported
     mats = [slot.material for slot in obj.material_slots if slot.material
             and slot.material.node_tree and any(n.type == "TEX_IMAGE" and n.image == img
                                                 for n in slot.material.node_tree.nodes)]
@@ -1518,7 +1466,7 @@ def _adopt(obj, img, entry):
             names = [str(n) for n in entry.get("bases") or () if n]
             if mat.get("3mf_base_material"):
                 names.append(str(mat["3mf_base_material"]))
-            base = _find_base(obj, names, mat if s.mode == "LAYER" else None)
+            base = _find_base(obj, names, mat)
             if base is not None:
                 mat[BASE_KEY] = base
     if s.kind == "IMAGE":
@@ -1579,6 +1527,7 @@ def adopt_imported(objects=None):
         _adopt_seen.add(key)
         adopted += adopt_decals(obj)
     if adopted:
+        convert_legacy_decals()
         _batches.clear()
     return adopted
 
@@ -1649,11 +1598,10 @@ class DECALPRESS_OT_add(bpy.types.Operator):
         if normal.length < 0.2 * total:
             return (name + "the selected faces point in all directions: "
                     "select faces on one side of the part")
-        if new.mode == "LAYER":
-            uv_map = _free_layer_uv(obj)
-            if uv_map not in obj.data.uv_layers and len(obj.data.uv_layers) >= UV_MAP_LIMIT:
-                return (name + f"the mesh already has {UV_MAP_LIMIT} UV maps, Blender's "
-                        "limit: remove a decal or a UV map first")
+        uv_map = _free_layer_uv(obj)
+        if uv_map not in obj.data.uv_layers and len(obj.data.uv_layers) >= UV_MAP_LIMIT:
+            return (name + f"the mesh already has {UV_MAP_LIMIT} UV maps, Blender's "
+                    "limit: remove a decal or a UV map first")
         return None
 
     @staticmethod
@@ -1677,26 +1625,16 @@ def new_decal(obj, new, faces, **settings):
     img = bpy.data.images.new("Decal", 4, 4, alpha=True)
     img.alpha_mode = "STRAIGHT"
     s = img.decal_press
-    s.kind, s.mode = new.kind, new.mode
+    s.kind = new.kind
     if new.kind == "TEXT":
         s.text = new.text
     else:
         s.source = new.image
-    first = bases[int(index[faces[0]])]
-    s.background_color = _base_color(first) or (1.0, 1.0, 1.0)
     img.name = decal_name(s)
 
-    if new.mode == "LAYER":
-        s.uv_map = _free_layer_uv(obj)
-        copies = {}
-        for base in set(bases.values()):
-            copies[base] = layered_copy(base, img, s.uv_map)
-        targets = {i: copies[b] for i, b in bases.items()}
-    else:
-        mat = replace_material(img)
-        if first:
-            mat[BASE_KEY] = first.get(BASE_KEY) or first
-        targets = {i: mat for i in bases}
+    s.uv_map = _free_layer_uv(obj)
+    copies = {base: layered_copy(base, img, s.uv_map) for base in set(bases.values())}
+    targets = {i: copies[b] for i, b in bases.items()}
     slot_of = {m: _slot_index(obj, m) for m in set(targets.values())}
     remap = np.arange(max(len(obj.material_slots), int(index.max()) + 1), dtype=np.int32)
     for i, mat in targets.items():
@@ -1803,11 +1741,10 @@ def placement_problem(obj, new):
         return f"{obj.name} is linked from another file: make it local to add a decal"
     if not obj.data.polygons:
         return f"{obj.name} has no faces"
-    if new.mode == "LAYER":
-        uv_map = _free_layer_uv(obj)
-        if uv_map not in obj.data.uv_layers and len(obj.data.uv_layers) >= UV_MAP_LIMIT:
-            return (f"{obj.name} already has {UV_MAP_LIMIT} UV maps, Blender's limit: "
-                    "remove a decal or a UV map first")
+    uv_map = _free_layer_uv(obj)
+    if uv_map not in obj.data.uv_layers and len(obj.data.uv_layers) >= UV_MAP_LIMIT:
+        return (f"{obj.name} already has {UV_MAP_LIMIT} UV maps, Blender's limit: "
+                "remove a decal or a UV map first")
     return None
 
 
@@ -2219,7 +2156,7 @@ class DECALPRESS_OT_remove(_DecalOperator, bpy.types.Operator):
         for mat in decal_materials(img):
             base = mat.get(BASE_KEY)
             base = base if isinstance(base, bpy.types.Material) else None
-            if s.mode == "REPLACE" or remove_from_material(mat, img):
+            if remove_from_material(mat, img):
                 # Nothing left on these faces: give them back their own material.
                 for obj in objects:
                     for i, slot in enumerate(obj.material_slots):
@@ -2245,10 +2182,105 @@ class DECALPRESS_OT_remove(_DecalOperator, bpy.types.Operator):
         return {"FINISHED"}
 
 
+# ---------------------------------------------------------------------------
+# Replace Material decals from 0.9.0 and earlier (DECISIONS D-021)
+#
+# Until 0.9.0 a decal could replace its faces' material with an opaque one
+# (the image drawn on a background color, read through the active UV map).
+# The mode is gone; such decals become ordinary layered decals when a file is
+# opened (or a 3MF imported): their faces get back a layered copy of the material
+# they had, the decal gets its own UV map, and the background color goes.
+
+LEGACY_REPLACE = 1  # what the old "mode" setting stored for Replace Material
+
+
+def legacy_replace_decals():
+    """Decal images in the file that are still Replace Material decals."""
+    return [i for i in bpy.data.images if not i.library and i.decal_press.is_decal
+            and i.decal_press.get("mode") == LEGACY_REPLACE]
+
+
+def convert_replace(img):
+    """Turn Replace Material decal img into a layered decal. Returns True when done."""
+    s = img.decal_press
+    objects = decal_objects(img)
+    if any(o.library or o.data.library for o in objects):
+        return False
+    old_uv = s.uv_map
+    used = set()
+    for obj in objects:
+        used |= _uv_maps_in_use(obj)
+    k = 1
+    while f"UVMap Layer {k}" in used:
+        k += 1
+    uv_map = f"UVMap Layer {k}"
+    if any(uv_map not in o.data.uv_layers and len(o.data.uv_layers) >= UV_MAP_LIMIT
+           for o in objects):
+        uv_map = old_uv  # no room for another UV map: keep reading the old one
+    for obj in objects:
+        if uv_map != old_uv:
+            _copy_uv_map(obj, old_uv, uv_map)
+        _prepare_slots(obj)  # empty slots get White, as for a new decal
+    copies = {}
+    for mat in decal_materials(img):
+        base = mat.get(BASE_KEY)
+        base = base if isinstance(base, bpy.types.Material) else white_material()
+        if base not in copies:
+            copies[base] = layered_copy(base, img, uv_map)
+        for obj in objects:
+            for i, slot in enumerate(obj.material_slots):
+                if slot.material == mat:
+                    _move_faces(obj, i, _slot_index(obj, copies[base]))
+    for obj in objects:
+        _drop_unused_decal_slots(obj)  # also removes the Replace materials, now unused
+    for key in ("mode", "background_color"):
+        if key in s:
+            del s[key]
+    s.uv_map = uv_map
+    update_decal(img)  # redrawn without its background
+    return True
+
+
+def _copy_uv_map(obj, src, dst):
+    """Copy obj's UV map src (or the active one) to a new UV map dst."""
+    me = obj.data
+    if obj.mode == "EDIT":
+        bm = bmesh.from_edit_mesh(me)
+        a = bm.loops.layers.uv.get(src) or bm.loops.layers.uv.active
+        b = bm.loops.layers.uv.get(dst) or bm.loops.layers.uv.new(dst)
+        if a is not None:
+            for f in bm.faces:
+                for loop in f.loops:
+                    loop[b].uv = loop[a].uv
+        bmesh.update_edit_mesh(me)
+        return
+    layer = me.uv_layers.get(src) or me.uv_layers.active
+    data = np.zeros(len(me.loops) * 2, dtype=np.float32)
+    if layer is not None:
+        me.attributes[layer.name].data.foreach_get("vector", data)
+    if dst not in me.uv_layers:
+        me.uv_layers.new(name=dst, do_init=False)
+    me.attributes[dst].data.foreach_set("vector", data)
+    me.update()
+
+
+def convert_legacy_decals():
+    """Convert every Replace Material decal in the file. Returns how many."""
+    done = 0
+    for img in legacy_replace_decals():
+        try:
+            done += convert_replace(img)
+        except Exception as e:  # never break opening a file over an old decal
+            print(f"Decal Press: couldn't convert Replace Material decal {img.name}: {e}")
+    if done:
+        print(f"Decal Press: {done} Replace Material decal(s) from an older version are "
+              "now layered decals")
+    return done
+
+
 def layered_parts(objects):
     """The mesh objects among objects that show a decal layer (not flattened yet)."""
-    return [o for o in objects if o.type == "MESH"
-            and any(i.decal_press.mode == "LAYER" for i in object_decals(o))]
+    return [o for o in objects if o.type == "MESH" and object_decals(o)]
 
 
 class DECALPRESS_OT_flatten(bpy.types.Operator):
@@ -2628,6 +2660,7 @@ def _on_load(*_):
     unmatched.clear()
     _adopt_seen.clear()
     font_warnings.clear()
+    convert_legacy_decals()
 
 
 @persistent
@@ -2644,6 +2677,7 @@ def _on_save(*_):
 @persistent
 def _on_undo(*_):
     """Undo brings back a decal's settings but not its pixels: redraw what changed."""
+    convert_legacy_decals()  # in case undo went back past the conversion on opening
     for img in bpy.data.images:
         s = img.decal_press
         uid = img.session_uid
@@ -2651,6 +2685,14 @@ def _on_undo(*_):
                            or _drawn_at.get(uid, img.as_pointer()) != img.as_pointer()):
             update_decal(img)
     _batches.clear()
+
+
+def _convert_timer():
+    try:
+        convert_legacy_decals()
+    except Exception as e:
+        print(f"Decal Press: {e}")
+    return None
 
 
 def _free_gpu():
@@ -2708,8 +2750,6 @@ def _draw_decal(layout, img, on_face=False):
         sub.prop(s, "key_tolerance")
         sub.prop(s, "key_softness")
     col.prop(s, "margin")
-    if s.mode == "REPLACE":
-        col.prop(s, "background_color")
 
     col.separator()
     row = col.row(align=True)
@@ -2823,10 +2863,6 @@ class _DecalPanel:
             col.operator(DECALPRESS_OT_place.bl_idname, icon="RESTRICT_SELECT_OFF")
             col.label(text="Click a part, or drag a box over it", icon="MOUSE_LMB_DRAG")
             col.label(text="Or select faces in Edit Mode", icon="EDITMODE_HLT")
-        header, body = layout.panel("decal_press_advanced", default_closed=True)
-        header.label(text="Advanced")
-        if body:
-            body.prop(new, "mode", text="")
 
 
 class DECALPRESS_PT_material(_DecalPanel, bpy.types.Panel):
@@ -2975,6 +3011,7 @@ def register():
     bpy.app.handlers.undo_post.append(_on_undo)
     bpy.app.handlers.save_pre.append(_on_save)
     bpy.app.handlers.redo_post.append(_on_undo)
+    bpy.app.timers.register(_convert_timer, first_interval=0.0)  # a file open when enabled
 
 
 def unregister():
