@@ -19,6 +19,7 @@ case ${1:-} in
     git -C "$REPO" archive "$REF" decal_press | tar -x -C "$CACHE/addon"
     git -C "$HOME/dev/blender-3mf-io" archive "$MF_REF" io_mesh_3mf | tar -x -C "$CACHE/mf"
     [[ -e $ROOT/stickers/camo.png ]] || python3 "$ROOT/stickers/make_stickers.py"
+    [[ -e $ROOT/stickers/qr_sn-0001.png ]] || python3 "$ROOT/stickers/make_stickers.py" qr
     flock /tmp/bb-blender-gui.lock "$ROOT/lib/blender.sh" --addon decal_press="$CACHE/addon/decal_press" \
       --window-fullscreen --enable-event-simulate --python "$HERE/shots.py" -- "$@" ;;
   edit)

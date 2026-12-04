@@ -271,6 +271,68 @@ def label_face(me):
     return best
 
 
+def bake_camo(ob, name, offset=(0, 0, 0), scale=0.022, size=2048):
+    """A four-tone grayscale camo from 3D noise (Object coordinates, mm), baked through ob's UV
+    map into a packed image."""
+    sc = bpy.context.scene
+    engine = sc.render.engine
+    sc.render.engine = "CYCLES"
+    sc.cycles.samples = 1
+    sc.cycles.device = "CPU"
+    img = bpy.data.images.new(name, size, size, alpha=False)
+    m = bpy.data.materials.new("camo-bake")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Location"].default_value = offset
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = scale
+    noise.inputs["Detail"].default_value = 3.0
+    noise.inputs["Roughness"].default_value = 0.45
+    noise.inputs["Distortion"].default_value = 0.6
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    cr = ramp.color_ramp
+    cr.interpolation = "CONSTANT"
+    tones = [(0.0, 62), (0.44, 104), (0.5, 140), (0.57, 178)]
+    while len(cr.elements) < len(tones):
+        cr.elements.new(0.5)
+    for el, (pos, g) in zip(cr.elements, tones):
+        el.position = pos
+        el.color = (lin(g / 255),) * 3 + (1,)
+    em = nt.nodes.new("ShaderNodeEmission")
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], em.inputs["Color"])
+    nt.links.new(em.outputs[0], out.inputs[0])
+    nt.nodes.active = tex
+    old = list(ob.data.materials)
+    ob.data.materials.clear()
+    ob.data.materials.append(m)
+    with C.override(active_object=ob, object=ob, selected_objects=[ob],
+                    selected_editable_objects=[ob]):
+        bpy.ops.object.bake(type="EMIT", margin=512, use_clear=True)
+    ob.data.materials.clear()
+    for mm in old:
+        ob.data.materials.append(mm)
+    bpy.data.materials.remove(m)
+    sc.render.engine = engine
+    # Space no face reads (beyond the bake's margin) gets a camo tone, not black, since the
+    # image is shown in the Image Editor.
+    px = np.empty(len(img.pixels), dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
+    px[px[:, :3].max(axis=1) < 0.01, :3] = lin(104 / 255)
+    img.pixels.foreach_set(px.ravel())
+    img.pack()
+    return img
+
+
 def make_housing():
     bpy.ops.mesh.primitive_cube_add(size=1, location=(-400, 0, 0))
     ob = bpy.context.active_object
@@ -285,19 +347,23 @@ def make_housing():
     me = ob.data
     me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
     me.set_sharp_from_angle(angle=math.radians(35))
-    # box-projected UVs for the camo
-    uv = me.uv_layers.active or me.uv_layers.new(name="UVMap")
-    for p in me.polygons:
-        ax = max(range(3), key=lambda i: abs(p.normal[i]))
-        a, b = [i for i in range(3) if i != ax]
-        for li in p.loop_indices:
-            co = me.vertices[me.loops[li].vertex_index].co
-            uv.data[li].uv = (co[a] / 110 + 0.5, co[b] / 110 + 0.5)
+    # Any unwrap will do: the camo is 3D noise baked through it, so it runs on across the
+    # box's edges with no seams.
+    with C.override(active_object=ob, object=ob, selected_objects=[ob]):
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.01)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    camo = bake_camo(ob, "camo")
+    other = bake_camo(ob, "camo-b", offset=(61, -37, 23), scale=0.03)
+    S["camo_b_px"] = np.empty(len(other.pixels), dtype=np.float32)
+    other.pixels.foreach_get(S["camo_b_px"])  # the pattern the retexture shot fades to
+    bpy.data.images.remove(other)
     m = bpy.data.materials.new("camo")
     m.use_nodes = True
     nt = m.node_tree
     tex = nt.nodes.new("ShaderNodeTexImage")
-    tex.image = load_image("camo")
+    tex.image = camo
     tex.location = (-400, 300)
     b = nt.nodes["Principled BSDF"]
     b.inputs["Roughness"].default_value = 0.6
@@ -460,7 +526,7 @@ def seg_label():
     decal_tab()
     suz = S["suzanne"]
     nw = new()
-    nw.kind, nw.mode, nw.text, nw.letter_height = "TEXT", "LAYER", "S", 5.0
+    nw.kind, nw.text, nw.letter_height = "TEXT", "S", 5.0
     nw.text = "S"
     yield from wait_shaders()
     yield from hold(log, frames(1.2), pose_between(SUZ_A, SUZ_B))
@@ -585,7 +651,6 @@ def seg_suitcase():
     log = Log()
     suz = S["suzanne"]
     nw = new()
-    nw.mode = "LAYER"
     for img in dp.object_decals(suz):
         img.decal_press.show_expanded = False
     rnd = random.Random(5)
@@ -697,7 +762,7 @@ def seg_bracket():
     br.hide_set(False)
     S["suzanne"].hide_set(True)
     nw = new()
-    nw.kind, nw.mode, nw.text = "TEXT", "LAYER", ""
+    nw.kind, nw.text = "TEXT", ""
     for o in bpy.context.selected_objects:
         o.select_set(False)
     bpy.context.view_layer.objects.active = br
@@ -742,13 +807,34 @@ def seg_bracket():
     log.save("d_bracket")
 
 
+def qr_faces(me):
+    """The upright's front above the label face (around the hole)."""
+    return [p.index for p in me.polygons if p.normal.y < -0.99 and p.center.z > -4]
+
+
+def add_qr(ob, k):
+    """Faked for the film (the real per-copy QR feature is still being designed): an image
+    decal of a QR code for SN-000k above the label."""
+    nw = new()
+    kind = nw.kind
+    nw.kind = "IMAGE"
+    nw.image = load_image(f"qr_sn-{k:04d}")
+    dp._prepare_slots(ob)
+    img = dp.new_decal(ob, nw, qr_faces(ob.data))
+    img.decal_press.show_expanded = False
+    nw.kind = kind
+    return img
+
+
 def seg_serial():
     log = Log()
     br = S["bracket"]
     nw = new()
-    nw.kind, nw.mode = "TEXT", "LAYER"
+    nw.kind = "TEXT"
     log.cur = None
     copies = [br]
+    S["qr_first"] = add_qr(br, 1)
+    yield from wait_shaders()
     pose = pose_between(BR_A, BR_ROW)
     n_total = frames(6.0)
     f = 0
@@ -777,6 +863,7 @@ def seg_serial():
         nw.text = f"SN-{k:04d}"
         dp._prepare_slots(ob)
         dp.new_decal(ob, nw, [S["label_face"]])
+        add_qr(ob, k)
         yield from wait_shaders()
         for j in range(8):
             pose(min(1.0, f / (n_total * 0.75)))
@@ -934,7 +1021,7 @@ def seg_camo():
         if o.name.startswith("bracket"):
             o.hide_set(True)
     nw = new()
-    nw.kind, nw.mode, nw.text = "TEXT", "LAYER", "FIELD KIT 07"
+    nw.kind, nw.text = "TEXT", "FIELD KIT 07"
     for o in bpy.context.selected_objects:
         o.select_set(False)
     ho.select_set(True)
@@ -1003,6 +1090,29 @@ def seg_camo():
     log.save("g_camo")
 
 
+def seg_retexture():
+    """The part's own texture changes underneath; the decals stay as they are."""
+    log = Log()
+    log.cur = None
+    img = bpy.data.images["camo"]
+    a = np.empty(len(img.pixels), dtype=np.float32)
+    img.pixels.foreach_get(a)
+    b = S["camo_b_px"]
+    start = Pose.current()
+    end = orbit((-372, 0, 4), 240, 78, -14)
+    n_total = frames(4.6)
+    fade0, fade1 = frames(1.2), frames(2.6)
+    for f in range(n_total):
+        start.lerp(end, smooth((f + 1) / n_total)).apply()
+        if fade0 <= f <= fade1:
+            t = smooth((f - fade0) / (fade1 - fade0))
+            img.pixels.foreach_set(a * (1 - t) + b * t)
+            img.update()
+            yield 0.02
+        yield log.frame()
+    log.save("g2_retexture")
+
+
 def image_areas():
     return sorted([a for a in C.win().screen.areas if a.type == "IMAGE_EDITOR"], key=lambda a: -a.y)
 
@@ -1039,7 +1149,7 @@ def seg_flatten():
         sp.show_region_ui = False
         sp.show_region_tool_header = False
     yield 0.3
-    for ar, img in zip(areas, [bpy.data.images["camo.png"], S["camo_text"], S["camo_badge"]]):
+    for ar, img in zip(areas, [bpy.data.images["camo"], S["camo_text"], S["camo_badge"]]):
         fit_image(ar, img)
     yield 0.3
     Pose(Vector((-378, 0, 2)), 235, (78, 0, -24)).apply()
@@ -1081,6 +1191,7 @@ SEGMENTS = [
     ("e_serial", seg_serial),
     ("f_roundtrip", seg_roundtrip),
     ("g_camo", seg_camo),
+    ("g2_retexture", seg_retexture),
     ("h_flatten", seg_flatten),
 ]
 

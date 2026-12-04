@@ -239,7 +239,30 @@ def camo():
         os.path.join(HERE, "camo.png"), optimize=True)
 
 
+def qr_codes(n=6):
+    """QR codes for the serial-number shot: each encodes a made-up product URL with its serial
+    (example.com is reserved for examples). Ink on transparent. Needs the qrcode package."""
+    import qrcode
+    for k in range(1, n + 1):
+        q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=12, border=2)
+        q.add_data(f"https://example.com/p/SN-{k:04d}")
+        q.make(fit=True)
+        m = q.get_matrix()
+        side = len(m) * 12
+        im = canvas(side, side)
+        d = ImageDraw.Draw(im)
+        for y, row in enumerate(m):
+            for x, on in enumerate(row):
+                if on:
+                    d.rectangle((x * 12, y * 12, x * 12 + 11, y * 12 + 11), fill=(INK, 255))
+        save(im, f"qr_sn-{k:04d}")
+
+
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["qr"]:
+        qr_codes()
+        sys.exit()
     kiss()
     stamp_round("stamp_inspected", "INSPECTED", "QUALITY", "OK")
     stamp_round("stamp_passed", "PASSED", "BATCH 07", "No. 7")
@@ -254,4 +277,5 @@ if __name__ == "__main__":
     tag("tag_priority", "PRIORITY")
     globe("globe_tour", "AROUND THE", "WORLD")
     camo()
+    qr_codes()
     print("written to", HERE)

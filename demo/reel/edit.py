@@ -170,6 +170,7 @@ EDIT = Edit(
         seg("e_serial"),
         seg("f_roundtrip"),
         seg("g_camo", fade_in=0.5),
+        seg("g2_retexture"),
         seg("h_flatten", fade_in=0.4),
         Still(card, 3.5, fade_in=1.0, name="end"),
     ],
@@ -182,6 +183,7 @@ EDIT = Edit(
         Caption("Serial numbers", "One label per part", "white", "e_serial", 0.5),
         Caption("Still editable after a 3MF round trip", "Exported and imported again, it comes back as a decal", "white", "f_roundtrip", 1.4),
         Caption("Over an existing texture", "Decals layer on top of the part's own texture", "white", "g_camo", 0.8),
+        Caption("Change the texture underneath", "The decals stay as they are", "white", "g2_retexture", 0.4),
         Caption("Flatten: one image per part", "Needed for Autodesk Netfabb and HP SmartStream;"
                 " not needed for Materialise Magics", "white", "h_flatten", 3.4),
     ],
