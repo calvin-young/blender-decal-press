@@ -17,7 +17,7 @@ summaries only, never prompt text.
 
 | Bugs found | UI tweaks | New features | Direction | Total |
 |---|---|---|---|---|
-| 3 | 10 | 11 | 9 | 33 |
+| 3 | 10 | 11 | 12 | 36 |
 
 ## Sessions
 
@@ -30,12 +30,16 @@ summaries only, never prompt text.
 | 2026-12-01 | Claude Code (workstation), Opus 5.5 | 1 (relayed by an orchestrating session) | 2 | Place Decal in Object Mode (#21): click or drag a box, toolbar tool, scenario tests |
 | 2026-12-01 | Claude Code (workstation), Opus 5.5 | 1 (relayed by an orchestrating session) | 2 | Notes reworded (compatibility first), OBJ and STL characterized, OBJ/STL dialog notes (0.8.0) |
 | 2026-12-01 | Claude Code (workstation), Opus 5.5 | 1 (relayed by an orchestrating session) | 2 | 0.9.0: Export OBJ…, the Older Programs and OBJ section, a help link, When to flatten guide |
+| 2026-12-02/03 | Claude Code (workstation), Opus 5.5 | 3 (relayed by an orchestrating session) | 3 | Faces without a material: 3MF and reader investigation (VM), White for parts with decals; Replace Material removed, old decals converted |
 
 ## Steering
 
 Newest first, tagged with its kind (decide, correct, domain, tested, scope) and category (bug, ui,
 feature, direction).
 
+- 2026-12-02 [domain][direction]: SmartStream gives a part with no material an off-white/gray on the 580; asked how no-material faces are written and read.
+- 2026-12-02 [decide][direction]: a part without a material that gets a decal turns 100% white on every face; color only where one is written.
+- 2026-12-02 [decide][direction]: remove Replace Material, since Flatten Decals does its job better.
 - 2026-12-01 [scope][ui]: two clear flatten paths (older 3MF programs; OBJ), with OBJ's unpack and Path Mode done for the user if possible.
 - 2026-12-01 [scope][ui]: say in the UI that flattening is only for compatibility or OBJ, not for Blender or the printer API, with a help button to the docs.
 

@@ -6,7 +6,8 @@ The human-facing overview is in [README.md](README.md).
 ## Project at a glance
 
 - **What it is:** a Blender add-on that puts text or image decals on selected faces as textures,
-  layered over the faces' material (layered 3MF) or replacing it, for full-color printing.
+  layered over the faces' material (layered 3MF, or flattened into one texture), for full-color
+  printing.
 - **Status:** in development (0.9.0, 2026-12-01). Tested on Blender 5.2.3 only.
 - **Runs in:** Blender 4.5+ as an extension (`decal_press/blender_manifest.toml`).
 
@@ -37,21 +38,25 @@ The human-facing overview is in [README.md](README.md).
   tests/blender/check_export.py`, with the fork's layered-texture export (e.g. `git -C
   ~/dev/blender-3mf-io archive test-all-prs io_mesh_3mf | tar -x -C /tmp/mf`). Checks the XML.
 - **3MF round trip:** `MF=<same folder> blender -b --factory-startup --python
-  tests/blender/check_roundtrip.py`: text, image, Replace and placed decals exported and imported again
+  tests/blender/check_roundtrip.py`: text, image and placed decals exported and imported again
   come back editable (settings, pixels, nothing redrawn) and the same edit before and after gives
   the same pixels and UVs; several parts in one build; Strip Names & Metadata; a file whose
   metadata was dropped. About 15 s.
 - **Flatten:** `[MF=<same folder>] blender -b --factory-startup --python tests/blender/check_flatten.py`:
-  text, image and Replace decals, a textured base, overlapping decals; renders each part (Cycles)
+  text and image decals, a textured base, overlapping decals; renders each part (Cycles)
   before and after Flatten Decals and requires them to match; one image, material and UV map left;
   with MF, exports (also an unflattened part through the exporter's Flatten), imports and compares
   again. About 30 s. `OUT=` keeps the renders. `check_export.py` and `check_roundtrip.py` export
   with *Keep Layers* (fork.20 flattens by default).
 - **Export OBJ:** `blender -b --factory-startup --python tests/blender/check_obj.py`: parts with
-  text, image and Replace decals, a textured base, a linked duplicate and a plain part, in a file
+  text and image decals, a textured base, a linked duplicate and a plain part, in a file
   never saved; checks the .mtl and PNGs, that the scene is unchanged, Selected Only from Edit Mode,
   and that the re-imported OBJ renders like the layers (Cycles). About 20 s. `OUT=` keeps the files.
   `window.sh check_undo.py` also checks undo after Export OBJ.
+- **Old files:** `[MF=<same folder>] blender -b --factory-startup --python tests/blender/check_legacy.py`:
+  opens `tests/blender/fixtures/replace-0.9.0.blend` (Replace Material decals made by 0.9.0;
+  `make_replace_fixture.py` remakes it) and checks they became layered decals that edit, save,
+  reopen and Remove cleanly; with MF also imports `replace-0.9.0.3mf`. About 5 s.
 - **Build a zip:** `cd decal_press && zip -r ../decal_press-<version>.zip . -x "__pycache__/*"`.
   Bump `version` in the manifest first.
 
@@ -71,6 +76,7 @@ tests/blender/            check_decals.py (asserts), check_place.py (placer core
                           check_roundtrip.py (export + import, needs the 3MF fork),
                           check_flatten.py (Flatten, renders before and after),
                           check_obj.py (Export OBJ, renders the re-imported OBJ),
+                          check_legacy.py (files from 0.9.0; fixtures/ holds them),
                           check_undo.py and screenshots.py (real window, run through window.sh),
                           shapes.py (renders)
 docs/                     DECISIONS.md, COMPATIBILITY.md (what other programs show), PROMPT_STATS.md,
@@ -86,7 +92,8 @@ docs/                     DECISIONS.md, COMPATIBILITY.md (what other programs sh
 - Property updates: content changes find the fit again (`_on_content`), placement only rewrites
   UVs (`_on_place`), size changes rewrite UVs and redraw (`_on_scale`), looks only redraw
   (`_on_change`).
-- Every face has a real material slot before a decal slot is added (`_prepare_slots`); each decal
+- Every face has a real material slot before a decal slot is added (`_prepare_slots`), and empty
+  slots get the shared *White* material (`WHITE_KEY`, D-020; Remove gives them back); each decal
   has its own UV map; Remove leaves no slots, materials or UV maps behind. Tests check this.
 - Images are packed on save (`save_pre`), not on every change. Undo restores settings but not
   pixels, so `undo_post` redraws decals whose settings no longer match what was drawn (`_drawn`).
@@ -111,6 +118,14 @@ repo and pushed. Current state and next steps go here, the reasons behind decisi
 `docs/DECISIONS.md`, bugs and planned features go in GitHub Issues.
 
 ## State and next steps
+
+**Unreleased (2026-12-02, owner's decisions):** a part without a material turns White on every
+face when it gets a decal (D-020); Replace Material is removed and old Replace decals are
+converted to layered decals on opening or import (D-021, fixes #15). Investigation for the owner
+the same day (Windows VM, synthetic cubes): SmartStream 2.0 shows textures only, so base materials
+of any color and uncolored faces all show its default gray, and layered parts are gray all over;
+flattened parts show correctly in SmartStream and Netfabb 2027. Not yet opened in MiniMagics or
+3D Builder (the machine restarted and the VM card went back to Linux before those runs).
 
 Updated 2026-12-01 (0.9.0, Export OBJ and the "Older Programs and OBJ" section).
 
@@ -140,7 +155,7 @@ Updated 2026-12-01 (0.9.0, Export OBJ and the "Older Programs and OBJ" section).
   a new download link on the Workbench row (ai-context, topics/workstation.md) and the zip sent to
   the owner first. Before a build, run `check_decals.py`, `check_place.py`, `window.sh
   check_undo.py`, `window.sh window_place.py`, `window.sh screenshots.py` (look at them),
-  `check_export.py`, `check_roundtrip.py`, `check_flatten.py` and `check_obj.py`, then install the zip in a fresh
+  `check_export.py`, `check_roundtrip.py`, `check_flatten.py`, `check_obj.py` and `check_legacy.py`, then install the zip in a fresh
   config (`BLENDER_USER_CONFIG`/`BLENDER_USER_EXTENSIONS` in a temp folder, `blender --command
   extension install-file`, `addon_utils.enable(..., default_set=True)`) and add a decal.
 - **Repo:** `calvin-young/blender-decal-press` (renamed from `decal-press`; git follows the
@@ -162,16 +177,14 @@ Updated 2026-12-01 (0.9.0, Export OBJ and the "Older Programs and OBJ" section).
   55-60 um per HP); smallest text about 2 mm; build orientation doesn't change color.
 - **Open issues:** #10 (580 print), #12 two placement modes (next; #21's placer is its first
   slice, closed), #13 API for Bucket Builder's labeled copies (0.8; Bucket Builder may get in touch about
-  2D labels; `decals_on` exists), #14 Dual Tone (0.8), #15 Replace overwrites the active UV map
-  (Flatten exists now; removing Replace is an open question), #16 linked duplicates share decals, #17 speed (Edit Mode on dense
+  2D labels; `decals_on` exists), #14 Dual Tone (0.8), #16 linked duplicates share decals, #17 speed (Edit Mode on dense
   meshes is the slow case: 1.4 s per step at 1.3M faces; a cache of the decal's corners would
   fix it), #18 Blender 4.5 untested.
 - **Suggested next steps:** the owner tries Place Decal; the owner's test on real parts (none
   yet); open a flattened file in the VM readers; #12 (On Surface: faces follow a moved decal);
   #17 Edit Mode cache.
 - **Owner decisions pending:** keep the panel in Material Properties or the Sidebar after trying
-  both (portfolio D3); the 580 print; remove Replace Material now that Flatten exists (VISION
-  0.6 planned it); Flatten as the exporter default for imported Magics files with placeholder
+  both (portfolio D3); the 580 print; Flatten as the exporter default for imported Magics files with placeholder
   layers (they need Keep Layers); whether Export OBJ should also appear in *File → Export*.
 - **For other add-ons:** `decals_on(obj)` (in `__init__.py`) lists an object's decals with their
   text, size and problems, for Bucket Builder's export check (portfolio D6).

@@ -7,7 +7,7 @@ it gets better when people with different workflows contribute.
 
 - **Report a bug or request a feature** in [Issues](../../issues). Include:
   - your Blender version and OS,
-  - the decal settings you used (text or image, Layer or Replace, Fit),
+  - the decal settings you used (text or image, Fit, Place Decal or Edit Mode),
   - steps to reproduce and a screenshot,
   - a small synthetic example file if you can.
 - **Pick up an issue** labeled `good first issue` or `help wanted`. Comment first so we don't

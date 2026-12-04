@@ -15,14 +15,20 @@ screen; nothing exported by Decal Press has been printed yet (issue #10).
 - **Flattened** (*Layered Textures: Flatten*, the exporter's default since 2.7.7-fork.20, or the
   **Flatten Decals** button): each part gets one ordinary texture, one UV map and one material
   with the decals baked in. Every reader that shows textures shows it.
-- *Replace Material* decals (Advanced) are already plain textures on their faces.
+- *Replace Material* decals (0.9.0 and earlier) were plain textures on their faces; the mode is
+  gone and old ones become layered decals ([DECISIONS D-021](DECISIONS.md)).
+
+Faces without a material: a part that gets a decal turns white on every face (a *White* material,
+[DECISIONS D-020](DECISIONS.md)), written as a color in both forms. A part with no material and no
+decal gets no color in the 3MF at all, so each program shows (and prints) its own default.
 
 ## What each program shows
 
-| Program (version) | Layered decal | Plain texture (flattened, Replace) | Source |
+| Program (version) | Layered decal | Plain texture (flattened; Replace until 0.9.0) | Source |
 |---|---|---|---|
-| HP SmartStream 3D Build Manager 2.0 | **Decal faces gray**: it shows one layer, without blending | Shown, including Replace decals | Decal Press files, Windows VM, 2026-11-26; blender-3mf-io reader table, 2026-11-04 |
+| HP SmartStream 3D Build Manager 2.0 | **Part gray all over** (2026-12-02; 2026-11-26 saw the decal faces gray): it shows textures only. Base materials of any color, White included, and faces with no color look the same, its default gray | Shown, flattened (2026-12-02, white where there was no material) and Replace decals | Decal Press files, Windows VM, 2026-11-26 and 2026-12-02; blender-3mf-io reader table, 2026-11-04 |
 | Autodesk Netfabb 2021.1 | **One layer, no blend**. Re-exporting a layered part from Netfabb writes `multiply`, so a transparent label turns black | Shown | blender-3mf-io reader and writer tables, 2026-11-04 (synthetic files); the owner confirmed Netfabb can't handle transparent labels (2026-11-05) |
+| Autodesk Netfabb 2027 (trial) | One file tried: no decal and no color shown (part plain) | Shown (one flattened file) | Decal Press files, Windows VM, 2026-12-02 |
 | Materialise MiniMagics 23.5 | Shown correctly: layered, overlapping and no-material decals | Shown, including Replace decals | Decal Press files, Windows VM, 2026-11-26 |
 | Microsoft 3D Builder | Blended | Shown | blender-3mf-io reader table, synthetic files, 2026-11-04; no Decal Press file opened |
 | Rhino 8 | One layer only | Shown | blender-3mf-io reader table, synthetic files, 2026-11-04 |
@@ -30,9 +36,9 @@ screen; nothing exported by Decal Press has been printed yet (issue #10).
 | OrcaSlicer, PrusaSlicer | Untested | Untested | |
 | HP Jet Fusion 580 (printing) | Layered files print when sent through the printer's API (the owner's report, not a Decal Press file) | Untested | Owner, 2026-11-09 |
 
-A flattened Decal Press file hasn't been opened in SmartStream, Netfabb, MiniMagics or 3D Builder
-yet. It is an ordinary texture, the kind every row above except CAD Assistant shows, so it is
-expected to work; opening one in the Windows VM is a follow-up.
+Flattened Decal Press files were opened in SmartStream 2.0 and Netfabb 2027 on 2026-12-02 and
+shown correctly; MiniMagics and 3D Builder haven't seen one yet. It is an ordinary texture, the
+kind every row above except CAD Assistant shows, so it is expected to work there too.
 
 Both MiniMagics and SmartStream repeat a texture outside its image whatever the file's tile style
 says. Decal Press keeps every texture coordinate inside its image (0.5.2, DECISIONS D-014), and a
@@ -41,7 +47,7 @@ flattened image's coordinates are inside it too.
 ## OBJ and STL
 
 Blender 5.2.3's built-in exporters (*File → Export → Wavefront (.obj)* and *STL*), which Decal
-Press can't change. Tested on 2026-12-01 with synthetic parts (a text, an image and a Replace
+Press can't change. Tested on 2026-12-01 (before Replace was removed) with synthetic parts (a text, an image and a Replace
 decal on a colored cube; a text decal over a texture; a Replace decal alone), each exported as it
 is and after **Flatten Decals**, with every *Path Mode*; the .mtl read by hand and the files
 imported back into Blender. No other program has opened these files yet.

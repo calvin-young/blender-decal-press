@@ -125,9 +125,10 @@ Each decal is its own image (`Decal_<text>`, the name the 3MF texture gets), pac
 with its settings. By default the selected faces get a copy of their material in which a Mix node
 (factor = the decal's alpha) blends the decal over the Base Color, read through its own UV map
 (`UVMap Layer 1`, ...). [blender-3mf-io](https://github.com/calvin-young/blender-3mf-io)
-exports that as a layered 3MF (`multiproperties`) with *Keep Layers*, or flattens it. *Advanced →
-Replace Material* instead gives the faces an opaque material with the decal drawn on a background
-color, which defaults to the faces' previous color.
+exports that as a layered 3MF (`multiproperties`) with *Keep Layers*, or flattens it. Faces that
+had no material get a white one first, so a part without a material prints white around its
+decals. Decals made with *Replace Material* in 0.9.0 and earlier become layered decals when the
+file is opened.
 
 Flattening (`decal_press/flatten.py`, an identical copy of which is in blender-3mf-io) gives every
 face an island in one new image: decal faces at their decal's own resolution, so the pixels are

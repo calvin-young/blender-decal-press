@@ -5,6 +5,14 @@ release.
 
 ## Unreleased
 
+- A part without a material now turns **white** on every face when it gets a decal (a shared
+  *White* material in its empty slots), in Blender, in layered 3MF and when flattened; Remove gives
+  the empty slots back once the last decal is gone. Before, those faces were Blender's viewport
+  gray (0.8). Flatten's fallback for faces without a material is white too (Calvin, 2026-12-02).
+- Removed **Replace Material** (*Advanced* in the panel): Flatten Decals does that job better.
+  Replace decals in files from 0.9.0 and earlier, and in 3MF files they exported, become layered
+  decals over the material their faces had, on a UV map of their own; their background color is
+  dropped. Fixes #15 (Replace overwrote the active UV map). (Calvin, 2026-12-02)
 - Fixed: **Flatten Decals** on a part that was flattened before could turn faces black (#27):
   faces that were a single color in the earlier flattened image are now flattened correctly. The
   flattened image fills its unused space with the part's average color instead of black, packs

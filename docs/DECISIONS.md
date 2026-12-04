@@ -25,6 +25,45 @@ Newest first within each section.
 
 ## Decisions
 
+### D-021: Replace Material removed; old Replace decals become layered decals (Unreleased)
+The owner approved removing *Advanced → Replace Material* (2026-12-02): Flatten Decals (and the
+3MF exporter's Flatten) now gives every reader a plain texture, which was Replace's only reason
+to exist (D-004), without its costs: Replace overwrote the faces' active UV map (#15), hid the
+material and texture under an opaque box, and needed its own code paths everywhere (drawing,
+naming, Remove, the round trip, Flatten, OBJ). The mode, its *Background* color and the
+*Advanced* panel section are gone; `decals_on()` no longer reports a `mode`.
+Files from 0.9.0 and earlier: a Replace decal is converted when the file is opened (load_post,
+again after undo in case undo went back past it, and once when the add-on is enabled), and when
+a 3MF whose `dp:decals` metadata says `REPLACE` is imported. Its faces get a layered copy of the
+material they had before (`decal_press_base`, or White where they had none, D-020), the decal
+gets its own `UVMap Layer N` copied from the UV map it was fitted to (the old one if the mesh is
+at Blender's 8-map limit), and it is redrawn without its background. Options weighed: keeping the
+old mode hidden but working (rejected: all the code stays, and #15 with it); freezing old decals
+as plain image textures that Decal Press no longer edits (rejected: the decal stops being
+editable and Remove can't give the faces back). Cost: the background color is gone, so where it
+differed from the material, the decal now shows over the material instead of on a colored box;
+where the material had a texture, that texture shows through around the decal, read through the
+UV map Replace overwrote (#15's damage is already in such files). `check_legacy.py` opens a file
+made by 0.9.0 (`tests/blender/fixtures/`, synthetic) and imports its 3MF.
+
+### D-020: A part without a material turns white when it gets a decal (Unreleased)
+The owner's decision (2026-12-02): on faces with no material, the color around and under a decal
+is pure white (1, 1, 1), not Blender's viewport gray (0.8), on every face of the part, layered
+and flattened. `_prepare_slots` puts a shared *White* material (`decal_press_white`) in the
+part's empty slots before the decal is added; the decal is layered over it like over any other
+material, so the 3MF writes White (`basematerials` `#FFFFFF`) for the other faces and a white
+colorgroup under the decal, and Flatten bakes white. Flatten's own fallback for faces without a
+material (`NO_MATERIAL` in `flatten.py`, also in blender-3mf-io) is white too. Remove gives the
+empty slots back once the part has no decal left, so the user's file ends as it started. Parts
+with no decal are untouched: the exporter writes no color property for them (checked on
+blender-3mf-io's Standard writer, 2026-12-02), so each program applies its own default.
+Why it mattered (Windows VM, 2026-12-02, synthetic cubes): HP SmartStream 3D Build Manager 2.0
+shows only textures, so faces with no property and faces with a base material (any color) look
+the same, its default gray; layered parts are gray all over; flattened parts show their texture,
+so a flattened part without a material now shows white. Per the 3MF Core spec a triangle without
+a property has no color of its own (it takes the object's default property if there is one), so
+what it prints as is up to the consumer.
+
 ### D-019: Export OBJ… instead of a second flatten button; one section, a help link (0.9.0)
 The owner asked for two flatten buttons, one for 3MF and one for OBJ that would also unpack the
 image and set Path Mode, and asked for the best UX (R-015). Options tried or weighed:
@@ -308,7 +347,7 @@ then bold system fonts, then Blender's UI font, with a warning on the decal.
 ### D-004: Layer over the material by default (0.2.0)
 The decal is a texture layer in a copy of the face's material (Mix node, factor = alpha), the
 pattern blender-3mf-io exports as `multiproperties`. Netfabb can't read layered textures, hence
-*Replace Material*.
+*Replace Material* (removed after 0.9.0, D-021, now that Flatten exists).
 
 ### D-003: Settings on the image (0.1.0)
 Each decal is a packed Image with its settings in a PropertyGroup on it, so a .blend carries
