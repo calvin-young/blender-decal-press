@@ -3,7 +3,7 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
-## Unreleased
+## 0.10.0 (2026-12-04)
 
 - A part without a material now turns **white** on every face when it gets a decal (a shared
   *White* material in its empty slots), in Blender, in layered 3MF and when flattened; Remove gives

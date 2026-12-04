@@ -8,7 +8,7 @@ The human-facing overview is in [README.md](README.md).
 - **What it is:** a Blender add-on that puts text or image decals on selected faces as textures,
   layered over the faces' material (layered 3MF, or flattened into one texture), for full-color
   printing.
-- **Status:** in development (0.9.0, 2026-12-01). Tested on Blender 5.2.3 only.
+- **Status:** in development (0.10.0, 2026-12-04). Tested on Blender 5.2.3 only.
 - **Runs in:** Blender 4.5+ as an extension (`decal_press/blender_manifest.toml`).
 
 ## Setup, test, package
