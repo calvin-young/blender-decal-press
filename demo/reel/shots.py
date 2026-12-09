@@ -663,6 +663,8 @@ def seg_kiss():
     yield 0.1
     yield 0.1
     click(log)
+    # a little small, so the suitcase shot can make it bigger without leaving its box
+    kiss_decal(suz, S["kiss_img"]).decal_press.scale = 0.8
     yield from wait_shaders()
     yield from hold(log, frames(1.2))
     log.save("b_kiss")
@@ -776,7 +778,7 @@ def seg_suitcase():
     n = frames(1.0)
     for k in range(n):
         t = smooth((k + 1) / n)
-        kiss.decal_press.scale = round(lerp(1.0, 1.35, t), 2)
+        kiss.decal_press.scale = round(lerp(0.8, 1.0, t), 2)
         log.cur = [ui("kiss_scale"), ui("kiss_scale+"), t]
         yield 0.02
         yield log.frame()
