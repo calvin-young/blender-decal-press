@@ -45,6 +45,11 @@ UI = {
     "ho_place_btn2": (1750, 377),
     "flatten_btn": (720, 310),
     "tex_scale": (1740, 171),
+    "kiss_row": (1690, 149),
+    "kiss_scale": (1794, 340),
+    "br_kind_image": (1818, 222),
+    "br_image_field": (1675, 248),
+    "br_add_btn": (1750, 274),
 }
 DRAG = 46     # how far the pointer moves along a dragged field
 

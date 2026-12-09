@@ -647,7 +647,7 @@ def seg_kiss():
     yield 0.05
     dg = bpy.context.evaluated_depsgraph_get()
     d = Vector((0, math.cos(math.radians(20)), -math.sin(math.radians(20))))
-    ok, cheek, *_ = bpy.context.scene.ray_cast(dg, Vector((0, -20, 3)) - d * 300, d)
+    ok, cheek, *_ = bpy.context.scene.ray_cast(dg, Vector((0, -20, -15)) - d * 300, d)
     S["kiss_center"] = cheek
     mid = win_px(cheek + Vector((-60, 0, -40)))
     yield from glide(log, mid, frames(0.3))
@@ -751,8 +751,7 @@ def seg_suitcase():
                 # ever shown (deep stacks drew wrongly, and Blender allows 8 UV maps).
                 bpy.context.view_layer.objects.active = suz
                 suz.select_set(True)
-                with ov3d():
-                    bpy.ops.decal_press.flatten()
+                flatten_keeping(suz, S["kiss_img"])
             except Exception as e:  # a sticker that doesn't fit is skipped
                 C.log("sticker skipped:", e)
         yield from wait_shaders()
@@ -764,7 +763,72 @@ def seg_suitcase():
         pose_at(f)
         f += 1
         yield log.frame()
+    # Back at the front: the kiss is still a decal, so make it a little bigger.
+    kiss = kiss_decal(suz, S["kiss_img"])
+    point(log, (1500, 300))
+    yield from glide(log, ui("kiss_row"), frames(0.6))
+    click(log)
+    kiss.decal_press.show_expanded = True
+    yield 0.05
+    yield from hold(log, frames(0.4))
+    yield from glide(log, ui("kiss_scale"), frames(0.5))
+    click(log, 30)
+    n = frames(1.0)
+    for k in range(n):
+        t = smooth((k + 1) / n)
+        kiss.decal_press.scale = round(lerp(1.0, 1.35, t), 2)
+        log.cur = [ui("kiss_scale"), ui("kiss_scale+"), t]
+        yield 0.02
+        yield log.frame()
+    log.click = 0
+    yield from hold(log, frames(1.2))
+    kiss.decal_press.show_expanded = False
     log.save("c_suitcase")
+
+
+def kiss_decal(obj, source):
+    return next(i for i in dp.object_decals(obj) if i.decal_press.source == source)
+
+
+KEEP = ("placed", "place_center", "place_normal", "place_u", "place_size", "scale", "angle",
+        "offset", "size_mode", "letter_height", "margin", "rotation", "fit", "use_key",
+        "key_color", "key_tolerance", "key_softness")
+
+
+def flatten_keeping(obj, source):
+    """Faked for the film: Flatten everything but the kiss, which stays a live decal (so it
+    can be edited at the end). Its layer is switched off for the flatten and added again
+    with the same settings on the same faces."""
+    old = kiss_decal(obj, source)
+    settings = {k: (tuple(getattr(old.decal_press, k)) if hasattr(getattr(old.decal_press, k), "__len__")
+                    and not isinstance(getattr(old.decal_press, k), str) else getattr(old.decal_press, k))
+                for k in KEEP}
+    me = obj.data
+    slots = {i for i, sl in enumerate(obj.material_slots) if sl.material
+             and any(n.type == "TEX_IMAGE" and n.image == old for n in sl.material.node_tree.nodes)}
+    faces = [p.index for p in me.polygons if p.material_index in slots]
+    for i in slots:
+        nt = obj.material_slots[i].material.node_tree
+        for n in nt.nodes:
+            if n.type == "MIX" and n.inputs[7].is_linked and n.inputs[7].links[0].from_node.type == "TEX_IMAGE" \
+                    and n.inputs[7].links[0].from_node.image == old:
+                for l in list(n.inputs[0].links):
+                    nt.links.remove(l)
+                n.inputs[0].default_value = 0.0
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    with ov3d():
+        bpy.ops.decal_press.flatten()
+    if old.users == 0:
+        bpy.data.images.remove(old)
+    nw = new()
+    kind, image = nw.kind, nw.image
+    nw.kind, nw.image = "IMAGE", source
+    dp._prepare_slots(obj)
+    img = dp.new_decal(obj, nw, faces, **settings)
+    img.decal_press.show_expanded = False
+    nw.kind, nw.image = kind, image
+    return img
 
 
 def seg_hero():
@@ -826,10 +890,40 @@ def seg_bracket():
         bpy.ops.decal_press.add()
     yield from wait_shaders()
     yield from hold(log, frames(1.0))
+    # A QR code above it: select the faces around the hole, pick the image, Add.
+    bm = bmesh.from_edit_mesh(br.data)
+    bm.faces.ensure_lookup_table()
+    for f in bm.faces:
+        f.select_set(False)
+    bmesh.update_edit_mesh(br.data)
+    spot = win_px(br.matrix_world @ Vector((-20, -20, 14)))
+    yield from glide(log, spot, frames(0.7))
+    click(log)
+    for i in qr_faces(br.data):
+        bm.faces[i].select_set(True)
+    bmesh.update_edit_mesh(br.data)
+    yield 0.1
+    yield from hold(log, frames(0.6))
+    yield from glide(log, ui("br_kind_image"), frames(0.6))
+    click(log)
+    nw.kind = "IMAGE"
+    yield from hold(log, frames(0.3))
+    yield from glide(log, ui("br_image_field"), frames(0.4))
+    click(log)
+    nw.image = load_image("qr_sn-0001")
+    yield from hold(log, frames(0.4))
+    yield from glide(log, ui("br_add_btn"), frames(0.5))
+    click(log)
+    C.log("QR added at frame", len(log.rows))
+    with ov3d():
+        bpy.ops.decal_press.add()
+    yield from wait_shaders()
+    yield from hold(log, frames(1.6))
     with ov3d():
         bpy.ops.object.mode_set(mode="OBJECT")
+    nw.kind = "TEXT"
     yield 0.2
-    yield from hold(log, frames(1.0))
+    yield from hold(log, frames(2.0))
     log.save("d_bracket")
 
 
@@ -859,8 +953,6 @@ def seg_serial():
     nw.kind = "TEXT"
     log.cur = None
     copies = [br]
-    S["qr_first"] = add_qr(br, 1)
-    yield from wait_shaders()
     pose = pose_between(BR_A, BR_ROW)
     n_total = frames(6.0)
     f = 0
