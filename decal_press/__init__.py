@@ -432,6 +432,16 @@ def label_provider(kind):
     return None
 
 
+def _has_provider_label(obj):
+    for prov in label_providers().values():
+        try:
+            if prov.describe(obj):
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+    return False
+
+
 def _known(kind):
     return next((k for k in KNOWN_LABELS if k[0] == kind), None)
 
@@ -1543,6 +1553,9 @@ def adopt_decals(obj):
     """
     data = _metadata(obj) if obj.type == "MESH" else None
     if data is None:
+        return []
+    if _has_provider_label(obj):  # its label's template is hidden by the copies' own images (D-022)
+        unmatched.pop(obj.session_uid, None)
         return []
     have = {_stem(i.name) for i in object_decals(obj)}
     candidates = [i for i in _texture_images(obj) if not i.decal_press.is_decal]
