@@ -361,6 +361,16 @@ needed. ImBuf has no Python pixel access, so pixels go through a temporary PNG.
 "Decal" was wanted in the name. Inkstamp was too close to Inkscape; Overprint was liked; Decal
 Press chosen (2026-11-10).
 
+### D-022: Labels kept up to date by other add-ons (2026-12-09)
+
+The owner wants Bucket Builder's location and rotation labels to show up and be made in Decal Press's
+panel too. Decal Press imports nothing from Bucket Builder: a provider registers in
+`bpy.app.driver_namespace["decal_press_label_providers"]` (the way Crosscut's interface is found), with
+`API_VERSION` 1, `kinds`, `sample_text`, `attach`, `describe` and `remove`. Decal Press places the decal
+as usual and hands it to the provider; the provider's per-copy images aren't Decal Press decals (they
+are drawn and redrawn by the provider), so they are listed in their own box, not as decals. The kinds
+Bucket Builder makes are listed even without it, so choosing one can offer to get it.
+
 ## Open questions and assumptions
 
 | ID | Assumption or question | Status |

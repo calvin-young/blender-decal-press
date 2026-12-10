@@ -403,6 +403,58 @@ def _not_decal(self, img):
 # ---------------------------------------------------------------------------
 # Settings
 
+# Labels that other add-ons keep up to date (Bucket Builder: where a part sits in its bucket, how it
+# is turned). They register in bpy.app.driver_namespace[LABEL_PROVIDERS] as {name: provider}, where a
+# provider has API_VERSION (1), title, url, kinds [(id, name, description)], sample_text(kind, prefix),
+# attach(context, obj, image, kind, prefix), describe(obj) -> {"text", "copies", "kind"} or None, and
+# remove(context, obj). Decal Press imports nothing from them (DECISIONS D-022).
+LABEL_PROVIDERS = "decal_press_label_providers"
+# Shown even before the add-on that makes them is installed, so the choice can offer to get it
+KNOWN_LABELS = [("LOCATION", "Location", "Where the part sits in its bucket (XXYYZZ), kept up to date",
+                 "Bucket Builder", "https://github.com/calvin-young/blender-bucket-builder/releases"),
+                ("ROTATION", "Rotation", "How the part is turned (three letters, 15 degree steps)",
+                 "Bucket Builder", "https://github.com/calvin-young/blender-bucket-builder/releases"),
+                ("BOTH", "Location + Rotation", "Location above rotation, on two lines",
+                 "Bucket Builder", "https://github.com/calvin-young/blender-bucket-builder/releases")]
+
+
+def label_providers():
+    """The registered label providers ({name: provider}), API version 1 only."""
+    reg = bpy.app.driver_namespace.get(LABEL_PROVIDERS) or {}
+    return {k: v for k, v in reg.items() if getattr(v, "API_VERSION", 0) == 1}
+
+
+def label_provider(kind):
+    """The provider that makes labels of this kind, or None."""
+    for prov in label_providers().values():
+        if any(k[0] == kind for k in getattr(prov, "kinds", ())):
+            return prov
+    return None
+
+
+def _known(kind):
+    return next((k for k in KNOWN_LABELS if k[0] == kind), None)
+
+
+_label_items_keep = []  # Blender needs the strings of a dynamic enum kept alive
+
+
+def _label_items(self, context):
+    items = [("NONE", "Plain Text", "The text as typed")]
+    seen = {"NONE"}
+    for prov in label_providers().values():
+        for kid, name, desc in getattr(prov, "kinds", ()):
+            if kid not in seen:
+                items.append((kid, name, desc))
+                seen.add(kid)
+    for kid, name, desc, _who, _url in KNOWN_LABELS:
+        if kid not in seen:
+            items.append((kid, name, desc))
+            seen.add(kid)
+    _label_items_keep[:] = items
+    return items
+
+
 KINDS = [("TEXT", "Text", "A line of text", "FONT_DATA", 0),
          ("IMAGE", "Image", "An image, optionally with one color keyed out", "IMAGE_DATA", 1)]
 FITS = [("CLEAR", "Clear Area",
@@ -480,6 +532,11 @@ class NewDecalSettings(bpy.types.PropertyGroup):
     """What the next Add Decal creates (on the scene)."""
     kind: EnumProperty(items=KINDS, default="TEXT")
     text: StringProperty(name="Text", default="Label")
+    label: EnumProperty(name="Label", items=_label_items,
+                        description="Plain text, or a label another add-on keeps up to date on "
+                                    "every copy of the part")
+    label_prefix: StringProperty(name="Prefix", default="",
+                                 description="Text before the label's code, e.g. L- gives L-505050")
     image: PointerProperty(name="Image", type=bpy.types.Image, poll=_not_decal)
     letter_height: FloatProperty(
         name="Letter Height", min=0.5, soft_max=50.0, default=5.0, precision=1,
@@ -1796,6 +1853,15 @@ or drag a box over the part for its size"""
 
     def invoke(self, context, event):
         new = context.scene.decal_press_new
+        self.label = new.label if new.kind == "TEXT" and new.label != "NONE" else ""
+        if self.label:
+            prov = label_provider(self.label)
+            if prov is None:
+                known = _known(self.label)
+                self.report({"WARNING"}, f"{known[1] if known else 'This'} labels need "
+                            f"{known[3] if known else 'another add-on'}: install it first")
+                return {"CANCELLED"}
+            new.text = prov.sample_text(self.label, new.label_prefix)
         if new.kind == "IMAGE" and new.image is None:
             self.report({"WARNING"}, "Pick or open an image first")
             return {"CANCELLED"}
@@ -1927,6 +1993,17 @@ or drag a box over the part for its size"""
         context.view_layer.objects.active = p.obj
         img, notes = place_decal(context, p, new)
         msg = f"Placed {img.name} on {p.obj.name}"
+        if getattr(self, "label", ""):
+            prov = label_provider(self.label)
+            try:
+                prov.attach(context, p.obj, img, self.label, new.label_prefix)
+                info = prov.describe(p.obj) or {}
+                msg = f"Placed a {self.label.lower()} label on {p.obj.name}"
+                if info.get("copies", 1) > 1:
+                    msg += f" and its {info['copies'] - 1} copies"
+                notes = [n for n in notes if "shared by" not in n]
+            except Exception as ex:  # noqa: BLE001  (the other add-on's problem: keep the decal)
+                notes.append(f"the label could not be made: {ex}")
         self.report({"WARNING"} if notes else {"INFO"},
                     msg + (": " + "; ".join(notes) if notes else ""))
         return {"FINISHED"}
@@ -2335,6 +2412,54 @@ result. Undo brings the decals back"""
 
 HELP_URL = ("https://github.com/calvin-young/blender-decal-press/blob/main/README.md"
             "#when-to-flatten")
+
+
+class DECALPRESS_OT_get_labels(bpy.types.Operator):
+    """Open the page of the add-on that makes this kind of label, to download and install it"""
+    bl_idname = "decal_press.get_label_addon"
+    bl_label = "Get Add-on"
+
+    url: StringProperty()
+
+    def execute(self, context):
+        bpy.ops.wm.url_open(url=self.url)
+        return {"FINISHED"}
+
+
+class DECALPRESS_OT_remove_label(bpy.types.Operator):
+    """Take this label off the part and all its copies"""
+    bl_idname = "decal_press.remove_label"
+    bl_label = "Remove Label"
+    bl_options = {"REGISTER", "UNDO"}
+
+    provider: StringProperty()
+
+    def execute(self, context):
+        prov = label_providers().get(self.provider)
+        obj = context.active_object
+        if prov is None or obj is None:
+            return {"CANCELLED"}
+        prov.remove(context, obj)
+        return {"FINISHED"}
+
+
+def _draw_labels(layout, obj):
+    """Labels other add-ons keep on obj, listed with the decals."""
+    for name, prov in label_providers().items():
+        try:
+            info = prov.describe(obj)
+        except Exception:  # noqa: BLE001
+            info = None
+        if not info:
+            continue
+        box = layout.box()
+        row = box.row()
+        row.label(text=f"{info.get('kind', 'Label')}: {info.get('text', '')}", icon="EMPTY_AXIS")
+        row.operator(DECALPRESS_OT_remove_label.bl_idname, text="", icon="X",
+                     emboss=False).provider = name
+        n = info.get("copies", 1)
+        box.label(text=(f"On {n} copies, " if n > 1 else "") + f"kept up to date by "
+                       f"{getattr(prov, 'title', name)}", icon="INFO")
 
 
 class DECALPRESS_OT_help(bpy.types.Operator):
@@ -2824,6 +2949,7 @@ class _DecalPanel:
         layout = self.layout
         obj = context.active_object
         decals = object_decals(obj)
+        _draw_labels(layout, obj)
         under = set(active_decals(context)) if context.mode == "EDIT_MESH" else set()
         for img in sorted(decals, key=lambda i: i not in under):
             _draw_decal(layout, img, img in under)
@@ -2851,7 +2977,22 @@ class _DecalPanel:
         col = layout.column()
         col.label(text="New Decal on Selected Faces" if editing else "New Decal")
         col.row().prop(new, "kind", expand=True)
-        if new.kind == "TEXT":
+        label = new.label if new.kind == "TEXT" and not editing else "NONE"
+        if new.kind == "TEXT" and not editing:
+            col.prop(new, "label", text="")
+        if label != "NONE":
+            prov = label_provider(label)
+            if prov is None:
+                known = _known(label)
+                box = col.box()
+                box.label(text=f"{known[1] if known else 'These'} labels come from "
+                               f"{known[3] if known else 'another add-on'}", icon="INFO")
+                if known:
+                    box.operator(DECALPRESS_OT_get_labels.bl_idname, text=f"Get {known[3]}",
+                                 icon="URL").url = known[4]
+                return
+            col.prop(new, "label_prefix")
+        elif new.kind == "TEXT":
             col.prop(new, "text", text="")
         else:
             col.template_ID(new, "image", open="image.open")
@@ -2987,7 +3128,8 @@ classes = (DecalSettings, NewDecalSettings, DecalPreferences, DECALPRESS_OT_add,
            DECALPRESS_OT_place,
            DECALPRESS_OT_rotate, DECALPRESS_OT_select, DECALPRESS_OT_refit,
            DECALPRESS_OT_remove, DECALPRESS_OT_flatten, DECALPRESS_OT_export_obj,
-           DECALPRESS_OT_help, DECALPRESS_PT_export_hint)
+           DECALPRESS_OT_help, DECALPRESS_OT_get_labels, DECALPRESS_OT_remove_label,
+           DECALPRESS_PT_export_hint)
 
 
 def register():

@@ -3,6 +3,15 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
+## Unreleased
+
+- **Labels other add-ons keep up to date** (with Bucket Builder 1.9.3 or later): New Decal > Text has a
+  *Label* choice: Plain Text, Location, Rotation or Location + Rotation. Place Decal then puts that label
+  on the part, and every linked copy shows its own code (where it sits in its bucket, how it is turned).
+  These labels are listed with the part's decals, with a button to remove them. Without Bucket Builder
+  the choice offers *Get Bucket Builder* (its releases page). Decal Press doesn't need Bucket Builder:
+  the add-ons meet through a small registry (`bpy.app.driver_namespace["decal_press_label_providers"]`).
+
 ## 0.10.0 (2026-12-04)
 
 - A part without a material now turns **white** on every face when it gets a decal (a shared
