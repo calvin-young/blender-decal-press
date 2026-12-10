@@ -3,7 +3,7 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
-## Unreleased
+## 0.11.0 (2026-12-10)
 
 - **Labels other add-ons keep up to date** (with Bucket Builder 1.9.3 or later): New Decal > Text has a
   *Label* choice: Plain Text, Location, Rotation or Location + Rotation. Place Decal then puts that label
