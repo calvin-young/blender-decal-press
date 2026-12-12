@@ -119,6 +119,8 @@ repo and pushed. Current state and next steps go here, the reasons behind decisi
 
 ## State and next steps
 
+**Current (2026-12-11): version 0.11.0** (labels other add-ons keep up to date; Replace Material removed, D-021). The bullets below are older notes; CHANGELOG.md is the version history. Roadmap: open `enhancement` issues (#24 QR and per-copy labels, #25 shared decals, #26 procedural textures) and `docs/proposals/`.
+
 **Unreleased (2026-12-02, owner's decisions):** a part without a material turns White on every
 face when it gets a decal (D-020); Replace Material is removed and old Replace decals are
 converted to layered decals on opening or import (D-021, fixes #15). Investigation for the owner

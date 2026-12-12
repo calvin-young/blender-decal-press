@@ -147,13 +147,17 @@ how the fit works and why. Text is drawn with Blender's own `blf` module. 1 Blen
 
 ## Status
 
-0.9.0, in development. Tested on Blender 5.2.3 only; declared for 4.5 and newer (`blf.bind_imbuf`
+0.11.0, in development. Tested on Blender 5.2.3 only; declared for 4.5 and newer (`blf.bind_imbuf`
 first appears in the 4.5 release notes), but 4.5 is untested
 ([issue](https://github.com/calvin-young/blender-decal-press/issues)). Not yet printed from a file
 exported by this add-on. Version history: [CHANGELOG.md](CHANGELOG.md).
 
 Written almost entirely by Claude (Anthropic) in Claude Code; Calvin Young sets the direction,
 tests it and polices the interface. See [docs/PROMPT_STATS.md](docs/PROMPT_STATS.md).
+
+## Roadmap
+
+Planned and open work is in the [open enhancement issues](https://github.com/calvin-young/blender-decal-press/issues?q=is%3Aopen+label%3Aenhancement). Longer design notes are in [docs/proposals/](docs/proposals/) and [docs/VISION.md](docs/VISION.md). Why things are built the way they are, and what was tried and dropped: [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Contributing
 
