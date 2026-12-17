@@ -119,6 +119,23 @@ The panel's *Older Programs and OBJ* section has both buttons, and its **?** ope
 The add-on's interface doesn't name other programs; the tests behind this table are in
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
+## Blender's limit of 8 UV maps
+
+Blender allows at most 8 UV maps on a mesh, and each decal needs one of its own. The part's own
+UV maps count too, so a part with one UV map (most parts) holds **7 decals**. Decals on another
+part don't count.
+
+- With one decal left, the panel says so above *Add Decal* / *Place Decal*.
+- At the limit, *Add Decal* and *Place Decal* stop with a message and offer **Flatten Decals**,
+  which bakes the part's decals into one texture and frees their UV maps. New decals then layer
+  over that texture as usual. Flattened decals are no longer editable (undo brings them back),
+  so flatten when the decals you have are final.
+- Other ways to make room: remove a decal, or a UV map the part doesn't need (Object Data
+  properties > UV Maps).
+
+Planned: decals on different faces sharing a UV map, so the limit would only apply to decals
+stacked on the same faces ([#29](https://github.com/calvin-young/blender-decal-press/issues/29)).
+
 ## How it works
 
 Each decal is its own image (`Decal_<text>`, the name the 3MF texture gets), packed into the .blend

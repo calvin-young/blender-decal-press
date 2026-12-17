@@ -3,6 +3,16 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
+## Unreleased
+
+- **Blender's limit of 8 UV maps** (#23): each decal needs a UV map of its own and the part's own
+  maps count too, so a typical part holds 7 decals. The panel now says when one decal is left; at
+  the limit, Add Decal and Place Decal stop with a message offering **Flatten Decals** (a popup
+  with the button, for that part only) instead of a dead end. Fixed: a decal whose UV map had gone
+  missing at the limit failed with "UVMap Layer N not found" or drew through another decal's map;
+  Refit now reports it. A decal UV map nothing reads any more is reused at the limit. README:
+  *Blender's limit of 8 UV maps*. Sharing UV maps between decals on different faces is #29.
+
 ## 0.11.0 (2026-12-10)
 
 - **Labels other add-ons keep up to date** (with Bucket Builder 1.9.3 or later): New Decal > Text has a

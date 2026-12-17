@@ -25,6 +25,10 @@ The human-facing overview is in [README.md](README.md).
   a 1M-triangle grid (prints timings), a cylinder, a sphere, edges and corners, a box off the part
   and over a hole, several objects, a text object, a linked duplicate, scaled, turned and mirrored
   objects, Fit to Faces and Remove. About 15 s.
+- **UV map limit:** `blender -b --factory-startup --python tests/blender/check_uv_limit.py`: fills
+  parts to Blender's 8 UV maps (#23): decals left, the panel note, Add and Place refused with a
+  Flatten Decals message, the part's own maps counting, Flatten freeing maps, a leftover map
+  reused, Refit of a decal whose map is gone. About 10 s.
 - **Window checks:** `tests/blender/window.sh check_undo.py` (undo restores pixels; needs a real
   window) and `tests/blender/window.sh screenshots.py --out DIR` (front, back, Solid, the panel).
   `WINDOW_ARGS=--enable-event-simulate tests/blender/window.sh window_place.py --out DIR` drives
@@ -77,6 +81,7 @@ tests/blender/            check_decals.py (asserts), check_place.py (placer core
                           check_flatten.py (Flatten, renders before and after),
                           check_obj.py (Export OBJ, renders the re-imported OBJ),
                           check_legacy.py (files from 0.9.0; fixtures/ holds them),
+                          check_uv_limit.py (the 8 UV map limit, #23),
                           check_undo.py and screenshots.py (real window, run through window.sh),
                           shapes.py (renders)
 docs/                     DECISIONS.md, COMPATIBILITY.md (what other programs show), PROMPT_STATS.md,
@@ -157,7 +162,7 @@ Updated 2026-12-01 (0.9.0, Export OBJ and the "Older Programs and OBJ" section).
   a new download link on the Workbench row (ai-context, topics/workstation.md) and the zip sent to
   the owner first. Before a build, run `check_decals.py`, `check_place.py`, `window.sh
   check_undo.py`, `window.sh window_place.py`, `window.sh screenshots.py` (look at them),
-  `check_export.py`, `check_roundtrip.py`, `check_flatten.py`, `check_obj.py` and `check_legacy.py`, then install the zip in a fresh
+  `check_export.py`, `check_roundtrip.py`, `check_flatten.py`, `check_obj.py`, `check_legacy.py` and `check_uv_limit.py`, then install the zip in a fresh
   config (`BLENDER_USER_CONFIG`/`BLENDER_USER_EXTENSIONS` in a temp folder, `blender --command
   extension install-file`, `addon_utils.enable(..., default_set=True)`) and add a decal.
 - **Repo:** `calvin-young/blender-decal-press` (renamed from `decal-press`; git follows the

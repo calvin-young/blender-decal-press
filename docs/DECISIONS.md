@@ -25,6 +25,16 @@ Newest first within each section.
 
 ## Decisions
 
+### D-023: At the UV map limit, offer Flatten Decals (Unreleased, #23)
+Blender's `uv_layers.new()` returns None for a 9th map without an error, which is how decals
+failed silently ("UVMap Layer N not found"). The "now" step of
+[docs/proposals/uv-map-limit.md](proposals/uv-map-limit.md), asked for by the owner: count UV
+maps (the part's own included; `uv_maps_left`), note in the panel when one decal is left, and at
+the limit stop Add/Place with a popup whose Flatten Decals button flattens only that part
+(`only`). Flatten is the offer because it exists and keeps the look; it costs editability, which
+undo restores. Refit never creates a map past the limit (Edit Mode's bmesh would allow it) and
+reports instead. Sharing maps between decals on disjoint faces (option C) is #29.
+
 ### D-021: Replace Material removed; old Replace decals become layered decals (Unreleased)
 The owner approved removing *Advanced → Replace Material* (2026-12-02): Flatten Decals (and the
 3MF exporter's Flatten) now gives every reader a plain texture, which was Replace's only reason

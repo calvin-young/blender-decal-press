@@ -1,6 +1,6 @@
 # Proposal: living with Blender's 8 UV map limit
 
-Status: **proposal** (2026-12-03). Nothing here is decided or built. Issue
+Status: **proposal** (2026-12-03). Step 1 ("now") is built (Unreleased, D-023); step 2 (option C) is [#29](https://github.com/calvin-young/blender-decal-press/issues/29). Issue
 [#23](https://github.com/calvin-young/blender-decal-press/issues/23) is the bug that prompted it.
 
 **Question (owner, 2026-12-03):** explain the 8 UV map limit accurately, what users hit, and the

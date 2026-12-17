@@ -620,13 +620,66 @@ def _uv_maps_in_use(obj):
             for n in slot.material.node_tree.nodes if n.type == "UVMAP"}
 
 
+_LAYER_UV = re.compile(r"UVMap Layer \d+")
+
+
+def _spare_layer_uvs(obj, used):
+    """Decal UV maps on obj's mesh that no material reads any more."""
+    return [uv.name for uv in obj.data.uv_layers
+            if uv.name not in used and _LAYER_UV.fullmatch(uv.name)]
+
+
 def _free_layer_uv(obj):
-    """A UV map name no material on obj reads, so a new decal can't move another's."""
+    """A UV map name no material on obj reads, so a new decal can't move another's.
+
+    At Blender's limit it reuses a decal map nothing reads any more rather than name a new one.
+    """
     used = _uv_maps_in_use(obj)
     k = 1
     while f"UVMap Layer {k}" in used:
         k += 1
-    return f"UVMap Layer {k}"
+    name = f"UVMap Layer {k}"
+    if name not in obj.data.uv_layers and len(obj.data.uv_layers) >= UV_MAP_LIMIT:
+        name = next(iter(_spare_layer_uvs(obj, used)), name)
+    return name
+
+
+def uv_maps_left(obj):
+    """How many more decals obj's mesh has room for: each needs a UV map of its own, and
+    Blender allows UV_MAP_LIMIT per mesh, the part's own maps included (#23)."""
+    used = _uv_maps_in_use(obj)
+    return (max(0, UV_MAP_LIMIT - len(obj.data.uv_layers))
+            + len(_spare_layer_uvs(obj, used)))
+
+
+def uv_limit_problem(obj):
+    """Why obj can't take another decal because of the UV map limit, or None."""
+    if uv_maps_left(obj) > 0:
+        return None
+    return (f"{obj.name} has {len(obj.data.uv_layers)} UV maps, Blender's limit is "
+            f"{UV_MAP_LIMIT} and each decal needs one: Flatten Decals frees them")
+
+
+def _offer_flatten(context, objects, message):
+    """Show message in a popup with a Flatten Decals button for objects (at the UV map limit)."""
+    objects = [o for o in objects if object_decals(o)]
+    if bpy.app.background or context.window is None or not objects:
+        return
+    names = "\n".join(o.name for o in objects)
+
+    def draw(menu, _context):
+        col = menu.layout.column()
+        for line in message.split(": ", 1):
+            col.label(text=line[:1].upper() + line[1:])
+        col.label(text="Flattened decals bake into one texture and are no longer editable "
+                       "(undo brings them back)", icon="INFO")
+        col.separator()
+        op = col.operator(DECALPRESS_OT_flatten.bl_idname, icon="TEXTURE",
+                          text="Flatten Decals" if len(objects) == 1
+                          else f"Flatten Decals on {len(objects)} Parts")
+        op.only = names
+
+    context.window_manager.popup_menu(draw, title="Blender's UV map limit", icon="ERROR")
 
 
 def layered_copy(base, img, uv_map):
@@ -1184,10 +1237,14 @@ def decal_objects(img):
             and any(slot.material in mats for slot in o.material_slots)]
 
 
+refit_problems = []  # why the last refit skipped an object, for the operators to report
+
+
 def refit(img, search=True, redraw=True, objects=None):
     """Refit decal img on its objects and redraw it."""
     s = img.decal_press
     ok = False
+    refit_problems.clear()
     for obj in objects or decal_objects(img):
         editing = obj.mode == "EDIT"
         if editing:
@@ -1195,11 +1252,18 @@ def refit(img, search=True, redraw=True, objects=None):
         fitted = fit_decal(obj, img, search)
         if fitted is None:
             continue
-        ok = True
         faces, loops, uv = fitted
         if not s.uv_map:
             active = obj.data.uv_layers.active
             s.uv_map = active.name if active else "UVMap"
+        if s.uv_map not in obj.data.uv_layers and len(obj.data.uv_layers) >= UV_MAP_LIMIT:
+            # Its UV map is gone and Blender has no room for another (#23): say so rather
+            # than draw it through another decal's map.
+            refit_problems.append(f"{img.name}'s UV map {s.uv_map} is missing on {obj.name}, "
+                                  f"which has {UV_MAP_LIMIT} UV maps already: "
+                                  "Flatten Decals frees them")
+            continue
+        ok = True
         if editing:
             bm = bmesh.from_edit_mesh(obj.data)
             layer = bm.loops.layers.uv.get(s.uv_map) or bm.loops.layers.uv.new(s.uv_map)
@@ -1212,8 +1276,9 @@ def refit(img, search=True, redraw=True, objects=None):
             bmesh.update_edit_mesh(obj.data)
         else:
             me = obj.data
-            if s.uv_map not in me.uv_layers:
-                me.uv_layers.new(name=s.uv_map)
+            if s.uv_map not in me.uv_layers and me.uv_layers.new(name=s.uv_map) is None:
+                refit_problems.append(f"Blender could not add UV map {s.uv_map} to {obj.name}")
+                continue
             attr = me.attributes[s.uv_map]  # 30x faster than uv_layers[...].data
             data = np.empty(len(me.loops) * 2, dtype=np.float32)
             attr.data.foreach_get("vector", data)
@@ -1647,6 +1712,9 @@ class DECALPRESS_OT_add(bpy.types.Operator):
         problems = [p for p in (self._check(o, new) for o in objects) if p]
         if problems:
             self.report({"WARNING"}, "; ".join(problems))
+            full = [o for o in objects if uv_limit_problem(o)]
+            if full:
+                _offer_flatten(context, full, "; ".join(uv_limit_problem(o) for o in full))
             return {"CANCELLED"}
         for obj in objects:
             self._add(obj, new)
@@ -1668,11 +1736,7 @@ class DECALPRESS_OT_add(bpy.types.Operator):
         if normal.length < 0.2 * total:
             return (name + "the selected faces point in all directions: "
                     "select faces on one side of the part")
-        uv_map = _free_layer_uv(obj)
-        if uv_map not in obj.data.uv_layers and len(obj.data.uv_layers) >= UV_MAP_LIMIT:
-            return (name + f"the mesh already has {UV_MAP_LIMIT} UV maps, Blender's "
-                    "limit: remove a decal or a UV map first")
-        return None
+        return uv_limit_problem(obj)
 
     @staticmethod
     def _add(obj, new):
@@ -1811,11 +1875,7 @@ def placement_problem(obj, new):
         return f"{obj.name} is linked from another file: make it local to add a decal"
     if not obj.data.polygons:
         return f"{obj.name} has no faces"
-    uv_map = _free_layer_uv(obj)
-    if uv_map not in obj.data.uv_layers and len(obj.data.uv_layers) >= UV_MAP_LIMIT:
-        return (f"{obj.name} already has {UV_MAP_LIMIT} UV maps, Blender's limit: "
-                "remove a decal or a UV map first")
-    return None
+    return uv_limit_problem(obj)
 
 
 def place_decal(context, p, new, letter_height=None):
@@ -1995,6 +2055,16 @@ or drag a box over the part for its size"""
             self.start, self.dragging = None, False
             return self._cancel(context) if self.from_tool else {"RUNNING_MODAL"}
         problem = placement_problem(p.obj, new)
+        if problem and uv_limit_problem(p.obj) and object_decals(p.obj):
+            # Stop and offer Flatten Decals; the popup needs the part active and Place ended.
+            self.report({"WARNING"}, problem)
+            self._end(context)
+            for o in context.selected_objects:
+                o.select_set(False)
+            p.obj.select_set(True)
+            context.view_layer.objects.active = p.obj
+            _offer_flatten(context, [p.obj], problem)
+            return {"CANCELLED"}
         if problem:
             self.report({"WARNING"}, problem)
             self.start, self.dragging = None, False
@@ -2181,6 +2251,8 @@ class DECALPRESS_OT_rotate(_DecalOperator, bpy.types.Operator):
             return {"CANCELLED"}
         img.decal_press.rotation = (img.decal_press.rotation + 1) % 4
         refit(img)
+        if refit_problems:
+            self.report({"WARNING"}, "; ".join(refit_problems))
         return {"FINISHED"}
 
 
@@ -2229,6 +2301,8 @@ class DECALPRESS_OT_refit(_DecalOperator, bpy.types.Operator):
             s.placed = False
             s.offset, s.angle, s.scale = (0.0, 0.0), 0.0, 1.0
         refit(img)
+        if refit_problems:
+            self.report({"WARNING"}, "; ".join(refit_problems))
         return {"FINISHED"}
 
 
@@ -2381,6 +2455,8 @@ result. Undo brings the decals back"""
     bl_idname = "decal_press.flatten"
     bl_label = "Flatten Decals"
     bl_options = {"REGISTER", "UNDO"}
+    only: StringProperty(options={"HIDDEN", "SKIP_SAVE"},
+                         description="Flatten only these objects (names, one per line)")
 
     @classmethod
     def poll(cls, context):
@@ -2389,7 +2465,10 @@ result. Undo brings the decals back"""
 
     def execute(self, context):
         objects, meshes = [], set()
-        for obj in [context.active_object] + list(context.selected_objects):
+        candidates = [context.active_object] + list(context.selected_objects)
+        if self.only:
+            candidates = [bpy.data.objects.get(n) for n in self.only.split("\n")]
+        for obj in candidates:
             if obj and obj.type == "MESH" and object_decals(obj) and obj.data not in meshes:
                 objects.append(obj)
                 meshes.add(obj.data)
@@ -2950,6 +3029,26 @@ def _draw_other_programs(layout):
     row.operator(DECALPRESS_OT_export_obj.bl_idname, text="Export OBJ…", icon="EXPORT")
 
 
+def _draw_uv_room(layout, obj):
+    """A note when obj's mesh nears Blender's limit of UV maps, one per decal (#23)."""
+    left = uv_maps_left(obj)
+    if left > 1:
+        return
+    box = layout.box().column(align=True)
+    if left == 1:
+        box.label(text=f"1 decal left before Blender's limit of {UV_MAP_LIMIT} UV maps",
+                  icon="INFO")
+    else:
+        box.label(text=f"Blender's limit of {UV_MAP_LIMIT} UV maps reached: "
+                       "each decal needs one", icon="ERROR")
+    if object_decals(obj):
+        box.label(text="Flatten Decals frees them", icon="BLANK1")
+        if left == 0:
+            box.operator(DECALPRESS_OT_flatten.bl_idname, icon="TEXTURE").only = obj.name
+    else:
+        box.label(text="Remove a UV map from the part to add one", icon="BLANK1")
+
+
 class _DecalPanel:
     bl_label = "Decal Press"
 
@@ -3009,6 +3108,7 @@ class _DecalPanel:
             col.prop(new, "text", text="")
         else:
             col.template_ID(new, "image", open="image.open")
+        _draw_uv_room(col, obj)
         if editing:
             col.operator(DECALPRESS_OT_add.bl_idname, icon="ADD")
         else:
