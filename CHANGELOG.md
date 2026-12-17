@@ -3,7 +3,7 @@
 Version history of Decal Press. Builds are GitHub pre-releases until the owner signals a full
 release.
 
-## Unreleased
+## 0.12.0 (2026-12-17)
 
 - **Blender's limit of 8 UV maps** (#23): each decal needs a UV map of its own and the part's own
   maps count too, so a typical part holds 7 decals. The panel now says when one decal is left; at
